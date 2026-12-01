@@ -16,6 +16,7 @@ type Payment = {
     reported_paid_at: string | null;
 };
 type Order = {
+    payment_provider?: string | null;
     reference: string;
     product_name: string;
     status: string;
@@ -233,10 +234,12 @@ function Review({
 export default function Order({
     order: o,
     audit,
+    gatewayPayments = [],
 
 
 }: {
     order: Order;
+    gatewayPayments?: {id:number;payment_id:string|null;bank_transaction_id:string|null;status:string;amount:string;commission:string|null;net_amount:string|null;paid_at:string|null;error_code:string|null}[];
     audit: {
         id: number;
         action: string;
@@ -378,6 +381,7 @@ export default function Order({
                     Registrar incidencia
                 </button>
             </form>
+            <section className="my-5 rounded-xl border p-4"><h2 className="font-bold">{o.payment_provider === 'cobrafacil' ? 'CobraFácil · QR dinámico' : 'QR manual'}</h2>{gatewayPayments.map(g=><div key={g.id} className="mt-3 space-y-1 break-all"><p>paymentId: {g.payment_id ?? 'Generación pendiente'} · {g.status}</p><p>Banco Económico · Transacción: {g.bank_transaction_id ?? 'Sin referencia informada'}</p><p>Bruto: Bs {g.amount} · Comisión informada: {g.commission ?? 'No informada'} · Neto informado: {g.net_amount ?? 'No informado'}</p><p>Fecha de pago: {g.paid_at ?? 'Pendiente'}</p>{g.error_code && <p>Revisión: {g.error_code}</p>}</div>)}</section>
             <section className="mt-8">
                 <h2 className="font-bold">Historial de auditoría</h2>
                 {audit.map((a) => (

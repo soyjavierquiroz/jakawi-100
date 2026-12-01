@@ -168,6 +168,8 @@ class DigitalProductQr
 
     public function missing(DigitalProduct $product): array
     {
+        if (app(\App\Payments\CobraFacil::class)->ready() && $product->currency === 'BOB') return [];
+
         $missing = [];
         foreach (['public'=>'público', 'member'=>'miembro'] as $tier=>$label) {
             if (! $this->verified($product, $tier)) $missing[] = "Cargar y confirmar el QR $label para su precio, moneda y cuenta actual.";
@@ -276,6 +278,10 @@ class DigitalProductQr
     public function snapshot(DigitalProduct $product, bool $member): array
     {
         $tier = $member ? 'member' : 'public';
+        if (app(\App\Payments\CobraFacil::class)->ready() && $product->currency === 'BOB' && $this->missing($product) === []) {
+            $qr = $this->resolved($product, $tier);
+            if (! $this->verified($product, $tier, $qr)) return array_merge(app(\App\Payments\CobraFacil::class)->collection(), ['qr_mode'=>'gateway','digital_product_id'=>$product->id]);
+        }
         $qr = $this->resolved($product, $tier);
         abort_unless($this->verified($product, $tier, $qr), 422, 'QR del producto pendiente de verificar.');
         return array_merge(app(DigitalCollection::class)->current(), $qr,

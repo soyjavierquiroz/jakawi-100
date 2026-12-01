@@ -38,7 +38,7 @@ class SendDigitalOrderEmail implements ShouldQueue
             if (! $email) return;
             try {
                 Notification::route('mail', $email)->notify(new DigitalOrderStatus($order->product_name,
-                    app(\App\Services\DigitalGuestCheckout::class)->shortReference($order), $order->currency.' '.$order->amount, $this->url, $this->stage));
+                    app(\App\Services\DigitalGuestCheckout::class)->shortReference($order), $order->currency.' '.$order->amount, $this->url, $this->stage, $order->payment_provider === 'cobrafacil'));
             } catch (\Throwable) { throw new \RuntimeException('No se pudo enviar el correo transaccional del pedido '.$order->id.'.'); }
             if ($this->linkId) DB::table('digital_order_links')->where('id',$this->linkId)->update(['sent_at'=>now()]);
             $log[$key] = now()->toIso8601String();

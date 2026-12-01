@@ -6,6 +6,7 @@ type Order = {
     id: number;
     reference: string;
     product_name: string;
+    payment_provider?: string | null;
     amount: string;
     currency: string;
     status: string;
@@ -75,7 +76,7 @@ export default function Orders({
                         href={`/admin/digital/pedidos/${o.reference}`}
                     >
                         <p className="font-bold">
-                            {o.product_name} · {o.buyer.name}
+                            {o.product_name} · {o.buyer.name} · {o.payment_provider === 'cobrafacil' ? 'CobraFácil' : 'QR manual'}
                         </p>
                         <p className="mt-2">
                             {digitalMoney(o.amount, o.currency)} ·{' '}

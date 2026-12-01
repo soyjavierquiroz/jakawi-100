@@ -40,6 +40,7 @@ class DigitalOrderController extends Controller
             $guests->sendConfirmation($order);
         }
         if ($order->hasEmailBeneficiary() && $order->checkout_key === $guests->checkoutKey($request, $product->id)) $guests->remember($request, $order);
+        if ($order->payment_provider === 'cobrafacil' && $order->status === 'pending') app(\App\Services\GatewayCheckout::class)->generate($order);
         return redirect($guests->orderPath($order));
     }
 
@@ -61,12 +62,13 @@ class DigitalOrderController extends Controller
                 'payments' => $order->payments()->orderByDesc('id')->get(['id', 'status', 'review_note', 'created_at','validation_status','reconciliation_status']),
                 'access_ready'=>$accessReady, 'restricted'=>$restricted,
                 'delivery_type' => $product?->delivery_type ?? 'pdf', 'access' => $payer ? null : $order->access?->only(['id', 'status', 'delivery_status'])],
+            'gateway'=>app(\App\Services\GatewayCheckout::class)->view($order),
             'trackingUrl' => ($guest || $payer) ? $guests->recoveryUrl($request,$order) : url($guests->orderPath($order)),
             'validation' => ['status'=>$payment?->validation_status, 'reconciliation'=>$payment?->reconciliation_status,
                 'message'=>$payment?->validation_status === 'rejected' ? ($payment->review_note ?? 'Sube una imagen completa y nítida del comprobante.') : null],
             'canCollect' => ! $order->accessAuthorized() && $order->status === 'pending' && (! $order->expires_at || $order->expires_at->isFuture()) && app(\App\Services\DigitalProductQr::class)->orderReady($order),
             'canReplace' => ! $payer && $request->user()?->hasActiveMembership() && ! $order->member_at_purchase && $order->status === 'pending'
-                && ! $order->payments()->exists() && $product?->member_price && DigitalCheckout::cents($product->member_price) < DigitalCheckout::cents($order->amount),
+                && ! $order->payments()->exists() && ! \App\Models\GatewayPayment::where('digital_order_id',$order->id)->exists() && $product?->member_price && DigitalCheckout::cents($product->member_price) < DigitalCheckout::cents($order->amount),
             'memberPrice' => $product?->member_price,
             'beneficiary' => $order->hasEmailBeneficiary() ? ['email' => $order->buyer_email, 'payer' => $payer,
                 'recovery_url' => $payer ? $guests->recoveryUrl($request, $order) : null] : null,
@@ -84,6 +86,7 @@ class DigitalOrderController extends Controller
     public function qr(Request $request, DigitalOrder $order, DigitalFiles $files, DigitalGuestCheckout $guests)
     {
         $guests->authorize($request, $order);
+        app(\App\Services\GatewayCheckout::class)->assertManual($order);
         abort_unless($order->status === 'pending' && (! $order->expires_at || $order->expires_at->isFuture()) && app(\App\Services\DigitalProductQr::class)->orderReady($order), 422);
         return $files->response($order->collection_snapshot['qr_path'], 'qr-jakawi-'.$guests->shortReference($order).'.'.pathinfo($order->collection_snapshot['qr_path'], PATHINFO_EXTENSION), $request->boolean('download'));
     }

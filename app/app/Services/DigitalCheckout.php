@@ -71,7 +71,7 @@ class DigitalCheckout
                     if ($actor) $q->where('user_id', $actor->id);
                     if ($checkoutKey) $q->orWhere(fn ($q) => $q->where('checkout_key', $checkoutKey)->where(fn ($q) => $q->whereNull('user_id')->orWhere('collection_snapshot->beneficiary_by_email', true)));
                 })->lockForUpdate()->first();
-            if ($existing && ($existing->status === 'confirmed' || (! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
+            if ($existing && ($existing->payment_provider === 'cobrafacil' || $existing->status === 'confirmed' || (! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
                 if (! $actor && $existing->buyer_email !== mb_strtolower(trim($guest['email']))) {
                     throw ValidationException::withMessages(['email' => 'Tu orden emitida conserva su destinatario. Retómala antes de cambiar el correo.']);
                 }
@@ -96,7 +96,7 @@ class DigitalCheckout
             abort_unless(app(DigitalProductQr::class)->missing($product) === [], 422, 'Completa ambos precios y QR del producto.');
             $snapshot = app(DigitalProductQr::class)->snapshot($product, $membership !== null);
             if ($byEmail) $snapshot['beneficiary_by_email'] = true;
-            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user?->id, 'buyer_name' => $user?->name ?? trim($guest['name']), 'buyer_email' => mb_strtolower(trim($user?->email ?? $guest['email'])), 'checkout_key' => $actor ? null : $checkoutKey, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => $snapshot, 'status' => 'pending', 'expires_at' => $snapshot['valid_until'] ?? null]);
+            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user?->id, 'buyer_name' => $user?->name ?? trim($guest['name']), 'buyer_email' => mb_strtolower(trim($user?->email ?? $guest['email'])), 'checkout_key' => $actor ? null : $checkoutKey, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => $snapshot, 'status' => 'pending', 'payment_provider'=>app(\App\Payments\CobraFacil::class)->ready() && $product->currency === 'BOB' ? 'cobrafacil' : 'manual', 'expires_at' => $snapshot['valid_until'] ?? null]);
             $this->audit($actor, 'digital_order_started', $order);
             app(DigitalMeasurement::class)->record('digital_checkout_started', $order, $order);
             app(DigitalMeasurement::class)->record('digital_order_pending', $order, $order);
@@ -115,6 +115,7 @@ class DigitalCheckout
             $order = DigitalOrder::lockForUpdate()->findOrFail($order->id);
             abort_unless(($order->user_id === null || $order->user_id === $user->id)
                 && $order->status === 'pending' && ! $order->payments()->exists()
+                && ! \App\Models\GatewayPayment::where('digital_order_id',$order->id)->exists()
                 && $user->hasActiveMembership() && ! $order->member_at_purchase
                 && self::cents($product->member_price) < self::cents($order->amount), 422, 'Este pedido no puede sustituirse.');
             $order->update(['status'=>'expired']);
@@ -130,6 +131,7 @@ class DigitalCheckout
             $order = DigitalOrder::lockForUpdate()->findOrFail($order->id);
             abort_unless($order->user_id === $user?->id && $user !== null || app(DigitalGuestCheckout::class)->canPay(request(), $order), 403);
             abort_unless($order->status === 'pending', 422, 'Pedido ya procesado.');
+            app(GatewayCheckout::class)->assertManual($order);
             // A buyer may have paid before a shared QR was retired. Bank review remains authoritative.
             $hash = hash_file('sha256', $receipt->getRealPath());
             $existing = DigitalPayment::where('receipt_sha256', $hash)->first();
@@ -155,6 +157,7 @@ class DigitalCheckout
         return $this->transaction(function () use ($payment, $admin, $evidence) {
             $order = DigitalOrder::lockForUpdate()->findOrFail($payment->digital_order_id);
             $payment = DigitalPayment::lockForUpdate()->findOrFail($payment->id);
+            app(GatewayCheckout::class)->assertManual($order);
             $reference = mb_strtoupper(trim($evidence['bank_reference'] ?? ''));
             if ($payment->status === 'confirmed' && $payment->reconciliation_status !== 'disputed') {
                 abort_unless($reference === $payment->bank_reference, 409, 'Ya confirmado con otra referencia bancaria.');
@@ -186,6 +189,24 @@ class DigitalCheckout
 
             return $order->refresh();
         });
+    }
+
+    public function confirmProvider(DigitalOrder $order, \App\Models\GatewayPayment $gateway): void
+    {
+        if ($order->status === 'confirmed') return;
+        abort_unless($gateway->status === 'PAID' && $gateway->digital_order_id === $order->id
+            && $gateway->amount === $order->amount && $gateway->currency === $order->currency, 422);
+        // Provider confirmation is financial evidence; no receipt upload or IA job.
+        $payment = $order->payments()->create(['gateway_payment_id'=>$gateway->id, 'status'=>'confirmed',
+            'bank_account_key'=>$gateway->collection['account_key'], 'bank_reference'=>$gateway->bank_transaction_id,
+            'bank_date'=>$gateway->paid_at->timezone('America/La_Paz')->toDateString(), 'received_amount'=>$gateway->amount,
+            'currency'=>$gateway->currency, 'reviewed_at'=>now(), 'reconciliation_status'=>'provider_confirmed',
+            'reconciliation_evidence'=>['provider'=>'cobrafacil','payment_id'=>$gateway->payment_id]]);
+        $order->update(['status'=>'confirmed','confirmed_at'=>$gateway->paid_at,'payment_provider'=>'cobrafacil']);
+        $this->audit(null, 'digital_payment_confirmed', $order, ['payment_id'=>$payment->id,'provider'=>'cobrafacil']);
+        app(DigitalMeasurement::class)->record('digital_purchase_confirmed', $order, $order);
+        if ($order->user_id !== null) $this->grantPaidOrder($order->refresh());
+        else DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->sendConfirmation($order));
     }
 
     public function grantPaidOrder(DigitalOrder $order, ?User $actor = null): void

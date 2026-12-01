@@ -38,16 +38,18 @@ class MembershipBankController extends Controller
             }
         }
 
-        return response()->view('membership-bank.checkout', ['buyer' => $request->user(), 'recipient' => app(MembershipBankQr::class)->recipient(), 'metaBrowser' => $metaBrowser, 'payment' => $payment, 'ready' => $checkout->ready(), 'active' => $payment->membership?->isActive() ?? false])->header('Cache-Control', 'private, no-store');
+        return response()->view('membership-bank.checkout', ['gateway'=>app(\App\Services\GatewayCheckout::class)->view($payment), 'buyer' => $request->user(), 'recipient' => app(MembershipBankQr::class)->recipient(), 'metaBrowser' => $metaBrowser, 'payment' => $payment, 'ready' => $checkout->ready(), 'active' => $payment->membership?->isActive() ?? false])->header('Cache-Control', 'private, no-store');
     }
 
-    public function qr(MembershipBankQr $qr)
+    public function qr(Request $request, MembershipBankQr $qr)
     {
+        if ($payment = MembershipBankPayment::where('user_id',$request->user()->id)->latest('id')->first()) app(\App\Services\GatewayCheckout::class)->assertManual($payment);
         return $qr->response();
     }
 
-    public function downloadQr(MembershipBankQr $qr)
+    public function downloadQr(Request $request, MembershipBankQr $qr)
     {
+        if ($payment = MembershipBankPayment::where('user_id',$request->user()->id)->latest('id')->first()) app(\App\Services\GatewayCheckout::class)->assertManual($payment);
         return $qr->response(true);
     }
 

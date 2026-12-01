@@ -110,3 +110,27 @@ Illuminate\Support\Facades\Schedule::command('digital:cleanup-assets --apply')->
 
 // Read-only catalog indicators; network checks never block catalog HTTP reads.
 \Illuminate\Support\Facades\Schedule::command('digital:refresh-admin-health')->everyFiveMinutes()->withoutOverlapping(15)->runInBackground();
+
+
+Artisan::command('cobrafacil:verify {paymentId}', function () {
+    $client = app(\App\Payments\CobraFacil::class);
+    if (! $client->configured()) { $this->error('Credenciales o cuenta receptora sin configurar.'); return 1; }
+    try {
+        $data = $client->status((string)$this->argument('paymentId'));
+        if (($data['paymentId'] ?? null) !== $this->argument('paymentId') || ! in_array($data['status'] ?? null,['PENDING','PAID','EXPIRED','CANCELLED'])) throw new \RuntimeException();
+        \Illuminate\Support\Facades\Cache::forever($client->verificationKey(), true);
+        $this->info('Conexión firmada verificada. CobraFácil será principal para órdenes nuevas si COBRAFACIL_ENABLED=true.');
+        return 0;
+    } catch (\Throwable) { $this->error('No se pudo verificar la conexión. No se habilitaron cobros.'); return 1; }
+})->purpose('Verify existing merchant payment with a signed read-only request; never creates a charge');
+
+Artisan::command('cobrafacil:recover', function () {
+    // Recover durable inbox dispatch failures independently of API availability.
+    \App\Models\GatewayEvent::where('status','pending')->where('updated_at','<',now()->subMinutes(2))->orderBy('id')->limit(20)->get()
+        ->each(fn ($e) => \App\Jobs\ProcessGatewayEvent::dispatch($e->id));
+    if (! app(\App\Payments\CobraFacil::class)->configured()) return;
+    \App\Models\GatewayPayment::whereNotNull('payment_id')->whereNull('applied_at')
+        ->where('created_at','>',now()->subDays(30))->where(fn ($q) => $q->whereNull('next_check_at')->orWhere('next_check_at','<=',now()))
+        ->orderBy('next_check_at')->limit(10)->get()->each(fn ($g) => app(\App\Services\GatewayCheckout::class)->refresh($g));
+})->purpose('Recover missed payment notifications through the existing queue and rate-limited provider status');
+Schedule::command('cobrafacil:recover')->everyMinute()->withoutOverlapping(5);

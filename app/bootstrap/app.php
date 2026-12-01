@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function (): void {
             require __DIR__.'/../routes/identity.php';
             require __DIR__.'/../routes/catalog.php';
+            require __DIR__.'/../routes/gateway.php';
             require __DIR__.'/../routes/club-purchases.php';
         },
     )

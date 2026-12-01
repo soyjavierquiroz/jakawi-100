@@ -1,0 +1,233 @@
+<?php
+namespace Tests\Feature;
+
+use App\Jobs\{ProcessGatewayEvent, ValidateDigitalReceipt};
+use App\Models\{AppSetting, DigitalAccessGrant, DigitalOrder, DigitalPayment, DigitalProduct, GatewayEvent, GatewayPayment, Membership, MembershipBankPayment, Partner, User};
+use App\Payments\{CobraFacil, CobraFacilException};
+use App\Services\{BankPaymentReference, DigitalCheckout, DigitalCollection, DigitalFiles, DigitalSaleAvailability, GatewayCheckout, MembershipBankCheckout};
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\{Cache, DB, Http, Notification, Queue, Storage};
+use Tests\TestCase;
+
+class CobraFacilTest extends TestCase
+{
+    use RefreshDatabase;
+    private User $buyer;
+    private DigitalProduct $product;
+    private array $states = [];
+    private int $generationCode = 200;
+    private int $generations = 0;
+    private bool $lost = false;
+    private bool $malformedStatus = false;
+    private array $sent = [];
+    private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5S8AAAAASUVORK5CYII=';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush(); Notification::fake(); Queue::fake(); Storage::fake('digital-private');
+        config(['jakawi.prelaunch_mode'=>false,'cobrafacil.enabled'=>true,'cobrafacil.api_key'=>'pk_QA_ONLY','cobrafacil.secret'=>'sk_QA_ONLY', 'cobrafacil.account'=>'123456789','cobrafacil.holder'=>'JAKAWI QA']);
+        Cache::forever(app(CobraFacil::class)->verificationKey(),true);
+        $this->buyer = User::factory()->create();
+        $admin = User::factory()->create(['is_admin'=>true]);
+        $pdf = app(DigitalFiles::class)->store(UploadedFile::fake()->createWithContent('qa.pdf',"%PDF-1.4\nQA ONLY\n%%EOF"),'products');
+        $this->product = DigitalProduct::create(['partner_id'=>Partner::where('slug','jakawi-digital')->value('id'),'name'=>'QA PDF','slug'=>'gluteo-perfecto','status'=>'published','public_price'=>'49.90','member_price'=>'29.50','currency'=>'BOB','file_path'=>$pdf['path'],'file_sha256'=>$pdf['sha256']]);
+        AppSetting::updateOrCreate(['key'=>DigitalCollection::KEY],['value'=>['enabled'=>true,'bank'=>'Banco Económico','account'=>'123456789','holder'=>'JAKAWI QA','currency'=>'BOB','version'=>'qa','account_key'=>app(CobraFacil::class)->collection()['account_key']]]);
+        foreach (['public','member'] as $tier) app(\App\Services\DigitalProductQr::class)->save($this->product,$tier,UploadedFile::fake()->image($tier.'.png',$tier==='public'?10:12,10),true,$admin->id);
+        app(DigitalSaleAvailability::class)->configure($this->product,true,true,$admin->id);
+        Http::preventStrayRequests();
+        Http::fake(['https://api.cobrafacil.click/api/v1/*'=>function ($request) {
+            $this->sent[] = $request;
+            if (str_ends_with($request->url(),'/generate-qr')) {
+                $this->generations++;
+                if ($this->lost) throw new \Illuminate\Http\Client\ConnectionException('QA lost response');
+                if ($this->generationCode !== 200) return Http::response(['success'=>false,'secret'=>'NEVER SHOW'], $this->generationCode);
+                return Http::response(['success'=>true,'data'=>['paymentId'=>'PAY_QA_'.$this->generations,'orderId'=>$request['orderId'],'amount'=>$request['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>self::PNG,'expiresAt'=>now()->addMinutes(30)->toIso8601String()]]);
+            }
+            if (str_ends_with($request->url(),'/cancel')) return Http::response(['success'=>true]);
+            if ($this->malformedStatus) return Http::response(['success'=>true,'data'=>'invalid']);
+            preg_match('~/payments/([^/]+)/status$~',$request->url(),$m);
+            $g=GatewayPayment::where('payment_id',$m[1])->firstOrFail();
+            return Http::response(['success'=>true,'data'=>['paymentId'=>$g->payment_id,'orderId'=>$g->order_key,'amount'=>$g->amount,'currency'=>$g->currency,'status'=>$this->states[$g->payment_id] ?? 'PENDING','paidAt'=>now()->timezone('America/La_Paz')->format('Y-m-d H:i:s'),'bankTransactionId'=>'TX-'.$g->id]]);
+        }]);
+    }
+    private function order(bool $member=false): DigitalOrder
+    {
+        if ($member) Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        return app(DigitalCheckout::class)->start($this->buyer,$this->product);
+    }
+    private function generate(DigitalOrder|MembershipBankPayment $o): GatewayPayment { return app(GatewayCheckout::class)->generate($o); }
+    private function data(GatewayPayment $g, array $extra=[]): array
+    {
+        return ['paymentId'=>$g->payment_id,'orderId'=>$g->order_key,'amount'=>$g->amount,'currency'=>'BOB','paidAt'=>now()->timezone('America/La_Paz')->format('Y-m-d H:i:s'),'bankTransactionId'=>'TX-'.$g->id,'commissionCharged'=>'0.96','netAmountReceived'=>'48.94',...$extra];
+    }
+    private function event(GatewayPayment $g,array $extra=[]): GatewayEvent
+    {
+        return app(GatewayCheckout::class)->record(json_encode(['event'=>'payment.success','data'=>$this->data($g,$extra)]),'webhook',$g->payment_id);
+    }
+    private function process(GatewayEvent $e): void { (new ProcessGatewayEvent($e->id))->handle(); }
+    private function clearRate(): void { foreach (['next','calls'] as $key) Cache::forget('cobrafacil:api:'.hash('sha256',config('cobrafacil.api_key')).':'.$key); }
+
+    public function test_exact_signature_backend_member_price_and_single_use_idempotent_generation(): void
+    {
+        $o=$this->order(true); $g=$this->generate($o); $again=$this->generate($o);
+        $this->assertSame($g->id,$again->id); $this->assertSame(1,$this->generations);$this->assertSame('29.50',$g->amount);
+        $r=$this->sent[0];$this->assertSame(hash_hmac('sha256',$r->body().$r->header('X-Timestamp')[0],'sk_QA_ONLY'),$r->header('X-Signature')[0]);
+        $this->assertSame(29.5,$r['amount']);$this->assertTrue($r['singleUse']);$this->assertFalse($r['modifyAmount']);$this->assertSame(30,$r['expirationMinutes']);
+        $this->assertStringNotContainsString($this->buyer->email,$r->body());$this->assertStringNotContainsString(self::PNG,DB::table('gateway_payments')->value('qr_image'));
+    }
+    public function test_signed_webhook_is_durable_fast_and_activates_product_exactly_once_without_ai(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$raw=json_encode(['event'=>'payment.success','data'=>$this->data($g)],JSON_PRETTY_PRINT);
+        $server=['CONTENT_TYPE'=>'application/json','HTTP_X_GATEWAY_SIGNATURE'=>hash_hmac('sha256',$raw,'sk_QA_ONLY')];
+        $this->call('POST','/payments/cobrafacil/webhook',[],[],[],$server,$raw)->assertOk();
+        $this->assertSame('pending',$o->fresh()->status);$this->assertDatabaseCount('gateway_events',1);$e=GatewayEvent::sole();$this->process($e);$this->process($e);
+        $this->assertSame('confirmed',$o->fresh()->status);$this->assertSame('ready',$o->fresh()->access->delivery_status);$this->assertSame($this->buyer->id,$o->fresh()->access->user_id);
+        $this->assertDatabaseCount('digital_access_grants',1);$this->assertDatabaseCount('digital_payments',1);$p=DigitalPayment::sole();$this->assertNull($p->receipt_path);$this->assertNull($p->validation_status);Queue::assertNotPushed(ValidateDigitalReceipt::class);
+        $this->assertSame('49.90',$p->received_amount);$this->assertSame('0.96',$g->fresh()->commission);
+        $this->call('POST','/payments/cobrafacil/webhook',[],[],[],$server,$raw)->assertOk();$this->assertDatabaseCount('gateway_events',1);
+    }
+    public function test_invalid_webhook_signature_and_timestamp_construction_are_rejected(): void
+    {
+        $raw='{"event":"payment.success","data":{"paymentId":"unknown"}}';
+        foreach (['',str_repeat('a',64),hash_hmac('sha256',$raw.time(),'sk_QA_ONLY')] as $signature) $this->call('POST','/payments/cobrafacil/webhook',[],[],[],['CONTENT_TYPE'=>'application/json','HTTP_X_GATEWAY_SIGNATURE'=>$signature],$raw)->assertUnauthorized();
+        $this->assertDatabaseCount('gateway_events',0);
+    }
+    public function test_membership_paid_uses_snapshot_and_immediately_qualifies_for_member_price(): void
+    {
+        config(['jakawi.membership.price_bob'=>125.50,'jakawi.membership.duration_days'=>180]);
+        $m=app(MembershipBankCheckout::class)->start($this->buyer);$g=$this->generate($m);config(['jakawi.membership.duration_days'=>365]);
+        $e=$this->event($g,['amount'=>'125.50']);$this->process($e);$this->process($e);
+        $m->refresh();$this->assertSame('approved',$m->status);$this->assertTrue($this->buyer->fresh()->hasActiveMembership());$this->assertSame(180,(int)$m->membership->starts_at->diffInDays($m->membership->ends_at));$this->assertDatabaseCount('memberships',1);
+        $this->assertSame('29.50',$this->order()->amount);
+    }
+    public function test_lost_webhook_recovery_uses_signed_empty_body_get_and_same_processor(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->states[$g->payment_id]='PAID';$this->clearRate();
+        app(GatewayCheckout::class)->refresh($g,true);$this->assertDatabaseCount('gateway_events',1);$this->process(GatewayEvent::sole());$this->assertSame('confirmed',$o->fresh()->status);
+        $r=end($this->sent);$this->assertSame('',$r->body());$this->assertSame(hash_hmac('sha256',$r->header('X-Timestamp')[0],'sk_QA_ONLY'),$r->header('X-Signature')[0]);
+    }
+    public function test_expired_qr_is_checked_before_regeneration_for_same_order(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->states[$g->payment_id]='EXPIRED';$this->clearRate();$n=$this->generate($o);
+        $this->assertNotSame($g->id,$n->id);$this->assertSame($g->order_key,$n->order_key);$this->assertSame('EXPIRED',$g->fresh()->status);$this->assertSame(2,$this->generations);
+    }
+    public function test_lost_generate_response_never_repeats_post_on_reload_or_double_click(): void
+    {
+        $this->lost=true;$o=$this->order();$g=$this->generate($o);$this->assertSame('uncertain',$g->status);$this->assertSame($g->id,$this->generate($o)->id);$this->assertSame(1,$this->generations);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);app(GatewayCheckout::class)->switch($o,'manual');
+    }
+    public function test_switch_to_manual_cancels_remote_qr_and_manual_receipts_remain_available(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->clearRate();app(GatewayCheckout::class)->switch($o,'manual');$this->assertSame('CANCELLED',$g->fresh()->status);$this->assertSame('manual',$o->fresh()->payment_provider);
+        $this->actingAs($this->buyer)->get('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/qr')->assertOk();
+        $this->actingAs($this->buyer)->post('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/comprobante',['receipt'=>UploadedFile::fake()->image('receipt.png')])->assertRedirect()->assertSessionHasNoErrors();Queue::assertPushed(ValidateDigitalReceipt::class);
+    }
+    public function test_unconfirmed_provider_order_hides_manual_qr_and_does_not_trust_user_amount(): void
+    {
+        $o=$this->order();$this->generate($o);$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->actingAs($this->buyer)->get($base.'/qr')->assertUnprocessable();
+        $this->actingAs(User::factory()->create())->get($base.'/pago')->assertNotFound();
+        $this->assertDatabaseCount('digital_access_grants',0);
+    }
+    public function test_amount_currency_order_and_payment_mismatches_never_grant_access(): void
+    {
+        $o=$this->order();$g=$this->generate($o);
+        foreach ([['amount'=>'48.94'],['currency'=>'USD'],['orderId'=>'OTHER'],['paidAt'=>'invalid-date']] as $bad) {$e=$this->event($g,$bad);$this->process($e);$this->assertSame('review',$e->fresh()->status);}
+        $this->assertDatabaseCount('digital_access_grants',0);$this->assertSame('pending',$o->fresh()->status);
+    }
+    public function test_global_reference_cannot_pay_both_membership_and_digital(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->process($this->event($g,['bankTransactionId'=>'GLOBAL-DUPLICATE']));
+        $other=User::factory()->create();$m=app(MembershipBankCheckout::class)->start($other);$this->clearRate();$mg=$this->generate($m);$e=$this->event($mg,['bankTransactionId'=>'GLOBAL-DUPLICATE']);$this->process($e);
+        $this->assertSame('review',$e->fresh()->status);$this->assertFalse($other->fresh()->hasActiveMembership());
+        $this->expectException(\Illuminate\Validation\ValidationException::class);DB::transaction(fn()=>app(BankPaymentReference::class)->forDigital(app(CobraFacil::class)->collection(),'GLOBAL-DUPLICATE'));
+    }
+    public function test_pending_status_calls_are_moderated_across_reloads(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->clearRate();$this->travel(21)->seconds();for($i=0;$i<20;$i++)app(GatewayCheckout::class)->refresh($g);$this->assertCount(2,$this->sent);
+    }
+    public function test_401_402_422_429_and_502_do_not_create_rights_or_expose_response(): void
+    {
+        foreach ([401,402,422,429,502] as $code) {
+            $this->clearRate();$this->generationCode=$code;
+            try {app(CobraFacil::class)->generate(['orderId'=>'QA','amount'=>1]);$this->fail();}
+            catch(CobraFacilException $e){$this->assertSame('http_'.$code,$e->reason);$this->assertStringNotContainsString('NEVER SHOW',$e->getMessage());}
+        }
+        $this->assertDatabaseCount('digital_access_grants',0);$this->assertFalse(app(CobraFacil::class)->ready());
+    }
+    public function test_missing_or_unverified_credentials_cannot_enable_real_collections(): void
+    {
+        Cache::forget(app(CobraFacil::class)->verificationKey());$this->assertFalse(app(CobraFacil::class)->ready());config(['cobrafacil.secret'=>null]);$this->assertFalse(app(CobraFacil::class)->ready());
+        $this->assertSame('manual',$this->order()->payment_provider);
+    }
+    public function test_guest_email_beneficiary_receives_grant_but_payer_cannot_open_it(): void
+    {
+        Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $this->post('/productos-digitales/gluteo-perfecto/comprar',['email'=>$this->buyer->email])->assertRedirect()->assertSessionHasNoErrors();$o=DigitalOrder::sole();$g=GatewayPayment::sole();$this->process($this->event($g));
+        $base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;$this->get($base)->assertInertia(fn($page)=>$page->where('order.access',null)->where('beneficiary.payer',true));
+        $this->get('/mi-jakawi/productos-digitales/accesos/'.$o->fresh()->access->id.'/pdf')->assertRedirect('/login');
+    }
+    public function test_explicit_renewal_extends_one_standard_membership_exactly_once(): void
+    {
+        $m=app(MembershipBankCheckout::class)->start($this->buyer);$g=$this->generate($m);$this->process($this->event($g));
+        $before=$m->fresh()->membership->ends_at->copy();$renew=app(MembershipBankCheckout::class)->start($this->buyer,true);
+        $this->clearRate();$g2=$this->generate($renew);$e=$this->event($g2);$this->process($e);$this->process($e);
+        $this->assertSame('approved',$renew->fresh()->status);$this->assertSame($m->fresh()->membership_id,$renew->fresh()->membership_id);
+        $this->assertSame(365,(int)$before->diffInDays($renew->fresh()->membership->ends_at));$this->assertDatabaseCount('memberships',1);
+    }
+    public function test_optional_bank_reference_can_be_enriched_by_a_later_webhook(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->process($this->event($g,['bankTransactionId'=>null]));
+        $this->assertNull(DigitalPayment::sole()->bank_reference);$this->process($this->event($g,['bankTransactionId'=>'LATE-TX-123']));
+        $this->assertSame('LATE-TX-123',DigitalPayment::sole()->bank_reference);$this->assertDatabaseCount('digital_access_grants',1);
+    }
+    public function test_late_payment_and_second_paid_attempt_never_grant_twice(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->states[$g->payment_id]='EXPIRED';$this->clearRate();$next=$this->generate($o);
+        $this->process($this->event($g));$this->assertSame('confirmed',$o->fresh()->status);
+        $e=$this->event($next);$this->process($e);$this->assertSame('order_already_paid',$e->fresh()->error_code);
+        $this->assertDatabaseCount('digital_access_grants',1);$this->assertDatabaseCount('digital_payments',1);
+    }
+    public function test_public_guest_payment_waits_for_verified_account_and_never_assigns_another_account(): void
+    {
+        $this->post('/productos-digitales/gluteo-perfecto/comprar',['email'=>'guest@qa.invalid','name'=>'Invitado QA'])->assertRedirect()->assertSessionHasNoErrors();
+        $o=DigitalOrder::sole();$this->assertNull($o->user_id);$this->process($this->event(GatewayPayment::sole()));
+        $this->assertSame('confirmed',$o->fresh()->status);$this->assertDatabaseCount('digital_access_grants',0);
+        $this->actingAs(User::factory()->create())->get('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago')->assertOk();
+        $this->assertNull($o->fresh()->user_id);
+    }
+    public function test_invalid_credentials_revoke_primary_without_affecting_existing_paid_memberships(): void
+    {
+        $m=Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','type'=>'pioneer','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $before=$m->fresh()->toArray();Cache::forget(app(CobraFacil::class)->verificationKey());
+        $this->assertFalse(app(CobraFacil::class)->ready());$this->assertSame($before,$m->fresh()->toArray());
+    }
+
+    public function test_signed_notification_recovers_identifier_after_lost_generation_response(): void
+    {
+        $this->lost=true;$o=$this->order();$g=$this->generate($o);$this->assertNull($g->payment_id);
+        $e=app(GatewayCheckout::class)->record(json_encode(['event'=>'payment.success','data'=>$this->data($g,['paymentId'=>'PAY_LOST_QA','metadata'=>['attempt'=>$g->id]])]),'webhook','PAY_LOST_QA');
+        $this->process($e);$this->assertSame('confirmed',$o->fresh()->status);$this->assertSame('PAY_LOST_QA',$g->fresh()->payment_id);
+        $this->assertDatabaseCount('digital_access_grants',1);
+    }
+
+    public function test_membership_get_requires_confirmation_before_generating_and_hides_manual_qr(): void
+    {
+        $this->actingAs($this->buyer)->get('/membresia/checkout')->assertOk()->assertSee('GENERAR ORDEN DE PAGO')->assertDontSee('type="file"',false);
+        $this->assertDatabaseCount('gateway_payments',0);
+        $m=MembershipBankPayment::sole();$this->generate($m);
+        $this->get('/membresia/checkout')->assertOk()->assertSee('GUARDAR QR')->assertDontSee('type="file"',false);
+        $this->get('/membresia/checkout/qr')->assertUnprocessable();
+    }
+
+    public function test_malformed_provider_status_keeps_order_pending_without_access(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->clearRate();
+        $this->malformedStatus=true;
+        app(GatewayCheckout::class)->refresh($g,true);
+        $this->assertSame('pending',$o->fresh()->status);$this->assertSame('invalid_response',$g->fresh()->error_code);$this->assertDatabaseCount('digital_access_grants',0);
+    }
+
+}

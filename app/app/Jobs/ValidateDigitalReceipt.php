@@ -18,6 +18,7 @@ class ValidateDigitalReceipt implements ShouldQueue
     {
         $p = DB::transaction(function () {
             $p = DigitalPayment::lockForUpdate()->find($this->paymentId);
+            if ($p?->gateway_payment_id) return null;
             if (! $p || $p->validation_version !== $this->version || $p->status !== 'under_review' || ! in_array($p->validation_status,['queued','processing'],true)
                 || $p->validation_attempts >= 3 || ($p->validation_status === 'processing' && $p->validation_claimed_at?->gt(now()->subSeconds(120)))) return null;
             $p->update(['validation_status'=>'processing','validation_claimed_at'=>now(),'validation_attempts'=>$p->validation_attempts+1]);

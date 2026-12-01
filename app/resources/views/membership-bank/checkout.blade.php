@@ -3,13 +3,17 @@
 @section('content')
 @if($metaBrowser)<script type="application/json" id="membership-meta-context">{!! json_encode($metaBrowser, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>@vite('resources/js/membership-checkout.ts')@endif
 @php($canPay = in_array($payment->status, ['awaiting_payment','rejected'],true))
-<section class="payment-intro"><p class="discovery-eyebrow text-brand">MEMBRESÍA JAKAWI</p><h1>Activa tu membresía</h1><p class="payment-subtitle">Tu próximo paso para vivir más tu ciudad.</p><div class="payment-price">Bs 100 <span>BOB</span></div></section>
+<section class="payment-intro"><p class="discovery-eyebrow text-brand">MEMBRESÍA JAKAWI</p><h1>Activa tu membresía</h1><p class="payment-subtitle">Tu próximo paso para vivir más tu ciudad.</p><div class="payment-price">Bs {{$payment->amount}} <span>BOB</span></div></section>
+@if(($gateway['method'] ?? '') !== 'cobrafacil' && ($gateway['available'] ?? false) && $payment->status==='awaiting_payment')<form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="cobrafacil"><button class="discovery-primary-action">PAGAR CON COBRAFÁCIL</button></form>@endif
 <div class="payment-grid"><div class="payment-summary">
 <section class="payment-card" aria-labelledby="buyer-title"><p id="buyer-title" class="discovery-eyebrow text-muted-foreground">Esta membresía será para</p><h2 class="payment-buyer">{{trim($buyer->name) ?: 'Completa tu nombre'}}</h2><p class="payment-email">{{$buyer->email}}</p>@if(count(preg_split('/\s+/',trim($buyer->name),-1,PREG_SPLIT_NO_EMPTY)) < 2)<a class="payment-text-link" href="/settings/profile">Completar mi nombre en el perfil →</a>@endif<div class="payment-reference"><span>Referencia de compra</span><div><code id="purchase-reference">{{$payment->reference}}</code><button type="button" id="copy-reference" class="payment-copy" aria-label="Copiar referencia de compra">Copiar</button></div><span id="copy-status" role="status" aria-live="polite"></span></div></section>
 
 </div><section class="payment-card payment-operation" aria-live="polite">
 @if($payment->status==='approved')
 <div class="payment-state payment-state-success"><span class="payment-state-icon" aria-hidden="true">✓</span><p class="discovery-eyebrow">Pago confirmado</p><h2>{{$active?'Tu membresía está activa':'Tu pago está conciliado'}}</h2><p>{{$active?'Ya puedes disfrutar de tu membresía. Encuentra tus beneficios en Mi JAKAWI.':'Consulta el estado actual de tu membresía en Mi JAKAWI.'}}</p><a href="/mi-jakawi" class="discovery-primary-action">Ir a Mi JAKAWI →</a></div>
+@if(($gateway['available'] ?? false) && $payment->membership?->type === 'standard')<form method="post" action="/membresia/checkout/renovar">@csrf<button class="discovery-secondary-action">RENOVAR MI MEMBRESÍA</button></form>@endif
+@elseif(($gateway['method'] ?? '') === 'cobrafacil')
+@include('membership-bank.gateway')
 @elseif($payment->status==='PAYMENT_REPORTED')
 <div class="payment-state"><h2>¡Recibimos tu aviso de pago!</h2><p>Registrado el {{$payment->reported_at?->timezone('America/La_Paz')->format('d/m/Y H:i')}}. La confirmación bancaria está pendiente.</p><h3 class="payment-next-step" id="adjuntar-comprobante">Adjunta tu comprobante</h3><p>Puedes adjuntarlo ahora o volver a esta página después.</p>@include('membership-bank.receipt-form')</div>
 @elseif($payment->status==='under_review')

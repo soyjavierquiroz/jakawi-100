@@ -165,6 +165,8 @@ class DigitalGuestCheckout
             if ($locked->status === 'pending' && $conflict) throw ValidationException::withMessages(['account'=>'Ya tienes otro pedido pendiente de esta aplicación. Contacta con soporte para conservar ambos pagos.']);
             // Only this verified transition may set the once-null owner; the model keeps sale snapshots immutable.
             DB::table('digital_orders')->where('id', $locked->id)->whereNull('user_id')->update(['user_id'=>$user->id, 'buyer_verified_at'=>now(), 'updated_at'=>now()]);
+            // The same verified once-null beneficiary transition applies to its provider attempts.
+            \App\Models\GatewayPayment::where('digital_order_id',$locked->id)->whereNull('beneficiary_id')->update(['beneficiary_id'=>$user->id]);
             $locked->refresh();
             app(DigitalCheckout::class)->audit($user, 'digital_guest_linked', $locked);
             if ($locked->accessAuthorized()) app(DigitalCheckout::class)->grantPaidOrder($locked, $user);

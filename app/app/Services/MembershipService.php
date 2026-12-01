@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\DB;
 
 class MembershipService
 {
-    public function activate(User $user, User $activatedBy, ?CarbonInterface $startsAt = null, ?string $paymentMethod = null, ?string $paymentReference = null, ?string $notes = null, ?string $amountPaid = null): Membership
+    public function activate(User $user, ?User $activatedBy, ?CarbonInterface $startsAt = null, ?string $paymentMethod = null, ?string $paymentReference = null, ?string $notes = null, ?string $amountPaid = null, ?int $durationDays = null): Membership
     {
-        $membership = DB::transaction(function () use ($user, $activatedBy, $startsAt, $paymentMethod, $paymentReference, $notes, $amountPaid): Membership {
+        $membership = DB::transaction(function () use ($user, $activatedBy, $startsAt, $paymentMethod, $paymentReference, $notes, $amountPaid, $durationDays): Membership {
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
 
             if ($lockedUser->activeMembership()->exists()) {
@@ -25,11 +25,11 @@ class MembershipService
                 'user_id' => $lockedUser->id,
                 'status' => Membership::STATUS_ACTIVE,
                 'starts_at' => $startsAt,
-                'ends_at' => $startsAt->copy()->addDays((int) config('jakawi.membership.duration_days')),
+                'ends_at' => $startsAt->copy()->addDays($durationDays ?? (int) config('jakawi.membership.duration_days')),
                 'amount_paid' => $amountPaid ?? (string) config('jakawi.membership.price_bob'),
                 'payment_method' => $paymentMethod,
                 'payment_reference' => $paymentReference,
-                'activated_by' => $activatedBy->id,
+                'activated_by' => $activatedBy?->id,
                 'notes' => $notes,
             ]);
             app(DigitalGifts::class)->firstActivation($membership);
@@ -42,6 +42,19 @@ class MembershipService
                 else app(ChallengeService::class)->selectAndMaybeGrant($participation);
             });
         return $membership;
+    }
+
+    public function activatePurchase(User $user, string $reference, string $amount, int $days): Membership
+    {
+        $user = User::lockForUpdate()->findOrFail($user->id);
+        $active = $user->activeMembership()->lockForUpdate()->first();
+        if ($active) {
+            // Pioneer policy remains authoritative; do not rewrite its historical dates or benefits.
+            if ($active->type === Membership::TYPE_PIONEER) throw new \App\Payments\CobraFacilException('pioneer_membership_review');
+            $active->update(['ends_at'=>$active->ends_at->copy()->addDays($days)]);
+            return $active;
+        }
+        return $this->activate($user, null, null, 'cobrafacil', $reference, null, $amount, $days);
     }
 
     public function cancel(Membership $membership): Membership

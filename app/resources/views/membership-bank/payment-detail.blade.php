@@ -3,6 +3,9 @@
 @section('content')
 <a href="/admin/conciliacion-membresias">← Pagos y conciliación</a>
 <h1>Detalle de pago</h1>
+@php($gatewayPayments = \App\Models\GatewayPayment::where('membership_bank_payment_id',$p->id)->latest('id')->get())
+<section class="card"><h2>{{$p->payment_provider === 'cobrafacil' ? 'CobraFácil · QR dinámico' : 'QR manual'}}</h2>
+@foreach($gatewayPayments as $g)<p>Pedido: {{$g->order_key}} · paymentId: {{$g->payment_id ?? 'Pendiente'}}</p><p>Banco Económico · bankTransactionId: {{$g->bank_transaction_id ?? 'Sin referencia informada'}}</p><p>Bs {{$g->amount}} · {{$g->status}} · {{$g->paid_at?->timezone('America/La_Paz')->format('d/m/Y H:i')}}</p><p>Comisión informada: {{$g->commission ?? 'No informada'}} · Neto informado: {{$g->net_amount ?? 'No informado'}}</p>@if($g->error_code)<p>Revisión: {{$g->error_code}}</p>@endif @endforeach</section>
 <section class="card"><h2>{{$p->buyer_name ?? $p->user?->name ?? 'Comprador sin identificar'}}</h2>
 <p><strong>Bs {{number_format((float)$p->amount,2)}}</strong> · <span class="badge {{ $p->status === 'approved' ? 'admin-status-success' : 'admin-status-warning' }}">{{$statusLabels[$p->status]??$p->status}}</span></p>
 <p>{{$p->buyer_email ?? $p->user?->email}}</p><p>Compra {{$p->reference}}</p>
@@ -19,6 +22,7 @@
 @else<p>Aún no hay un movimiento vinculado a esta compra.</p>
 @foreach($review['candidates']??[] as $c)<details><summary>Candidato #{{$c->id}} · Bs {{$c->amount}} · {{$c->paid_date}}</summary><p>{{$c->paid_time}} · {{$c->reference}}</p><p>{{$c->description}}</p><p>{{$c->reconciliation_reason??''}}</p></details>@endforeach
 @endif</section>
+@if($p->payment_provider !== 'cobrafacil')
 <section class="card"><h2>Comprobante y extracción IA</h2>
 @if($p->needsReceipt())<p class="notice"><strong>Falta adjuntar comprobante</strong></p>@endif
 @if($p->receipt_path)<a href="/admin/conciliacion-membresias/{{$p->id}}/comprobante">Comprobante recibido · Consultar original privado</a>@endif
@@ -38,4 +42,5 @@
 
 @if(!$p->receipt_path)<p>No hay comprobante adjunto.</p>@endif
 </section>
+@endif
 @endsection

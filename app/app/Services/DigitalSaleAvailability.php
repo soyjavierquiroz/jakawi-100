@@ -58,7 +58,7 @@ class DigitalSaleAvailability
             if (! $this->pdfVerified($product)) $missing[] = 'Subir y verificar el PDF privado.';
             if (empty($settings['pdf_sha256']) || $settings['pdf_sha256'] !== $product->file_sha256) $missing[] = 'Confirmar que el PDF actual es el definitivo para compradores.';
         }
-        if (! app(DigitalCollection::class)->readyFor($product->currency)) $missing[] = 'Configurar y autorizar la cuenta en Cobro digital.';
+        if (! (app(\App\Payments\CobraFacil::class)->ready() && $product->currency === 'BOB') && ! app(DigitalCollection::class)->readyFor($product->currency)) $missing[] = 'Configurar y autorizar la cuenta en Cobro digital.';
         if ($product->delivery_type === 'hosted_app' && $product->app_key !== 'gluteos') {
             foreach (['name'=>'Completar el nombre.', 'short_description'=>'Completar la descripción corta.', 'category'=>'Seleccionar la categoría principal.', 'description'=>'Completar la descripción.', 'support_information'=>'Completar el soporte.', 'access_terms'=>'Completar las condiciones de acceso.', 'cover_path'=>'Subir la portada.'] as $field=>$message) {
                 if (blank($product->$field)) $missing[]=$message;
