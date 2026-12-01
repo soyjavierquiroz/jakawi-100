@@ -13,7 +13,7 @@ class DigitalPayment extends Model
 
     protected function casts(): array
     {
-        return ['received_amount' => 'decimal:2', 'refund_amount' => 'decimal:2', 'bank_date' => 'date', 'reviewed_at' => 'datetime'];
+        return ['received_amount' => 'decimal:2', 'refund_amount' => 'decimal:2', 'bank_date' => 'date', 'reviewed_at' => 'datetime', 'reported_paid_at' => 'datetime'];
     }
 
     public function order(): BelongsTo

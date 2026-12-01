@@ -18,6 +18,11 @@ class RegisterResponse implements RegisterResponseContract
             return response()->json('', 201);
         }
 
+        if (! $request->wantsJson() && ($digitalReturn = app(\App\Services\DigitalGuestCheckout::class)->pullAuthReturn($request))) {
+            $request->session()->forget('url.intended');
+            return redirect()->to($digitalReturn);
+        }
+
         $continuation = app(PublicJourneyContinuation::class);
         $intent = $continuation->consume();
         if ($intent !== null && ($destination = $continuation->afterAuthentication($request, $intent)) !== null) {

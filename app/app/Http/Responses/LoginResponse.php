@@ -26,6 +26,11 @@ class LoginResponse implements LoginResponseContract
         }
 
         app(\App\Services\AttributionService::class)->consumeExistingLogin($request->user(), $request);
+        if (! $request->wantsJson() && ($digitalReturn = app(\App\Services\DigitalGuestCheckout::class)->pullAuthReturn($request))) {
+            $request->session()->forget('url.intended');
+            return redirect()->to($digitalReturn);
+        }
+
         $partnerReturn = \App\Http\Controllers\PartnerPublicController::consumeReturn($request);
 
         if ($request->session()->pull('partner_login')) {

@@ -68,7 +68,7 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
                     {Object.values(errors ?? {}).map((error, index) => <p key={index} role="alert" className="mt-3 text-destructive">{String(error)}</p>)}
                     <div className="mt-5 space-y-2 text-sm leading-relaxed text-muted-foreground">
                         {p.coming_soon ? <p>Presentación editorial en revisión. Las compras y la entrega todavía no están habilitadas.</p> : <>
-                            <p className="font-semibold text-foreground">Pago con QR. Acceso inmediato.</p>
+                            <p className="font-semibold text-foreground">Pago con QR. Activación tras verificar el pago.</p>
                             {pendingOrderPrice && !preview && <p>Tu pedido pendiente conserva el importe confirmado al crearlo.</p>}
                             {!canBuy && !preview && !giftAction?.kind && <p>La compra todavía no está disponible.</p>}
                         </>}

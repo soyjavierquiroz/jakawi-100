@@ -292,7 +292,7 @@ class DigitalCheckoutTest extends TestCase
 
     public function test_admin_staff_permissions_and_unauthenticated_buy(): void
     {
-        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertRedirect(route('login'));
+        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertSessionHasErrors(['name','email']);
         $staff = User::factory()->create();
         $staff->partners()->attach($this->product->partner_id,['role' => 'staff']);
         foreach (['/admin/digital/cobro', '/admin/digital/pedidos', '/admin/productos-digitales'] as $url) {
@@ -440,7 +440,7 @@ class DigitalCheckoutTest extends TestCase
         $before = $this->product->fresh()->getAttributes();
         $url = '/productos-digitales/gluteo-perfecto/comprar';
         $this->get($url)->assertOk()->assertInertia(fn ($page) => $page->component('digital/purchase')->where('canCollect', true));
-        $this->post($url)->assertRedirect(route('login'));
+        $this->post($url)->assertSessionHasErrors(['name','email']);
         $this->actingAs($this->buyer)->get($url)->assertOk();
         $this->assertDatabaseCount('digital_orders', 0);
         $this->assertSame($before, $this->product->fresh()->getAttributes());
@@ -459,4 +459,219 @@ class DigitalCheckoutTest extends TestCase
             ->assertRedirect(config('fortify.home'));
     }
 
+
+    private function guestPurchase(string $email = 'guest@qa.invalid'): DigitalOrder
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $this->product->update(['public_price'=>'49.00', 'member_price'=>'29.00']);
+        $this->collection();
+        $this->post('/productos-digitales/gluteo-perfecto/comprar', ['name'=>'Invitado QA', 'email'=>$email])->assertRedirect()->assertSessionHasNoErrors();
+        return DigitalOrder::latest('id')->firstOrFail();
+    }
+
+    private function verifyGuest(DigitalOrder $order): void
+    {
+        $url = null;
+        \Illuminate\Support\Facades\Notification::assertSentOnDemand(\App\Notifications\DigitalOrderStatus::class, function ($notification) use (&$url) { if ($notification->stage !== 'confirmation') return false; $url = $notification->url; return true; });
+        $this->assertNotNull($url);
+        $this->get($url)->assertRedirect();
+        $this->post('/mi-jakawi/productos-digitales/pedidos/'.$order->reference.'/verificar')->assertRedirect();
+    }
+
+    public function test_guest_creates_public_order_before_qr_without_account_and_resumes_without_duplicates(): void
+    {
+        $users = User::count();
+        $this->get('/productos-digitales/gluteo-perfecto/comprar')->assertInertia(fn ($p) => $p->component('digital/purchase')->where('authenticated',false));
+        $this->assertDatabaseCount('digital_orders',0);
+        $o = $this->guestPurchase('  GUEST@qa.invalid  ');
+        $this->assertNull($o->user_id);
+        $this->assertSame('guest@qa.invalid',$o->buyer_email);
+        $this->assertSame('49.00',$o->amount);
+        $this->assertSame('public',$o->collection_snapshot['qr_tier']);
+        $this->assertFalse($o->member_at_purchase);
+        $this->assertNull($o->expires_at, 'Reusable QR has no invented payment deadline');
+        $this->assertSame($users, User::count());
+        $base = '/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->get($base.'/qr')->assertOk();
+        $this->get($base.'/qr?download=1')->assertOk()->assertHeader('Content-Disposition', 'attachment; filename=qr-jakawi-JK-'.str_pad((string)$o->id,6,'0',STR_PAD_LEFT).'.png');
+        $this->post('/productos-digitales/gluteo-perfecto/comprar',['name'=>'Invitado QA','email'=>'guest@qa.invalid'])->assertRedirect($base);
+        $this->get($base)->assertInertia(fn ($p) => $p->where('guest.verified',false)->where('order.amount','49.00')->where('order.access',null));
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->assertDatabaseCount('digital_access_grants',0);
+    }
+
+    public function test_guest_order_and_receipt_are_private_and_reported_details_do_not_approve_payment(): void
+    {
+        $o = $this->guestPurchase(); $base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('guest-receipt'),'reported_bank_reference'=>'CLIENT-123','reported_paid_at'=>now()->subMinute()->timezone('America/La_Paz')->format('Y-m-d\TH:i')])->assertRedirect()->assertSessionHasNoErrors();
+        $p=$o->payments()->sole();
+        $this->assertSame('CLIENT-123',$p->reported_bank_reference);
+        $this->assertNotNull($p->reported_paid_at);
+        $this->assertNull($p->bank_reference);
+        $this->assertSame('under_review',$p->status);
+        $this->assertSame('pending',$o->fresh()->status);
+        $this->assertDatabaseCount('digital_access_grants',0);
+        $this->withSession(['digital.orders.'.$o->id=>false])->get($base)->assertNotFound();
+        $this->get($base.'/qr')->assertNotFound();
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('attacker')])->assertNotFound();
+        $this->actingAs($this->buyer)->get($base)->assertNotFound();
+        $this->actingAs($this->admin)->get('/admin/digital/pedidos/'.$o->reference)->assertInertia(fn ($p) => $p->where('order.buyer.email','guest@qa.invalid')->where('order.payments.0.reported_bank_reference','CLIENT-123'));
+        $this->get('/admin/digital/pedidos')->assertOk();
+        $short=app(\App\Services\DigitalGuestCheckout::class)->shortReference($o);
+        $this->get('/admin/digital/pedidos?q='.$short)->assertInertia(fn ($p) => $p->has('orders.data',1)->where('orders.data.0.reference',$o->reference));
+        $this->get('/admin/digital/pedidos?q=guest%40qa.invalid')->assertInertia(fn ($p) => $p->has('orders.data',1));
+    }
+
+    public function test_saved_guest_link_recovers_only_its_order_and_cannot_verify_email(): void
+    {
+        $o=$this->guestPurchase();$g=app(\App\Services\DigitalGuestCheckout::class);$link=$g->link($o,'recovery')['url'];
+        $base=$g->orderPath($o);
+        $this->withSession(['digital.orders.'.$o->id=>false])->get($base)->assertNotFound();
+        $this->get($link)->assertRedirect($base);
+        $this->get($base)->assertOk();
+        $this->post($base.'/verificar')->assertForbidden();
+        $this->post($base.'/cuenta',['password'=>'a-real-secret-123'])->assertForbidden();
+        $this->get($link.'x')->assertForbidden();
+        $this->travel(49)->hours();
+        $this->get($link)->assertForbidden();
+    }
+
+    public function test_verified_new_guest_chooses_real_password_and_paid_order_gets_access_only_after_identity(): void
+    {
+        $o=$this->guestPurchase();$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('paid-guest')])->assertRedirect();
+        $e=$this->evidence('GUEST-BANK-001');$e['received_amount']='49.00';
+        app(DigitalCheckout::class)->confirm($o->payments()->sole(),$this->admin,$e);
+        $this->assertSame('confirmed',$o->fresh()->status);
+        $this->assertDatabaseCount('digital_access_grants',0);
+        $this->verifyGuest($o);
+        $this->post($base.'/verificar')->assertForbidden(); // one-use inbox proof
+        $users=User::count();
+        $this->post($base.'/cuenta',['password'=>'a-real-secret-123'])->assertRedirect($base)->assertSessionHasNoErrors();
+        $u=User::whereEmail('guest@qa.invalid')->sole();
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('a-real-secret-123',$u->password));
+        $this->assertTrue($u->hasVerifiedEmail());
+        $this->assertSame($users+1,User::count());
+        $this->assertSame($u->id,$o->fresh()->user_id);
+        $grant=$o->access()->sole();$this->assertSame('ready',$grant->delivery_status);
+        $this->assertSame($u->id,$grant->user_id);
+        $this->get('/mi-jakawi/productos-digitales')->assertInertia(fn ($p) => $p->where('orders.data.0.reference',$o->reference));
+        $this->get('/mi-jakawi/productos-digitales/accesos/'.$grant->id.'/pdf')->assertOk();
+        $this->assertDatabaseCount('digital_access_grants',1);
+    }
+
+    public function test_existing_email_does_not_link_or_duplicate_account_and_requires_inbox_proof_and_login(): void
+    {
+        $o=$this->guestPurchase($this->buyer->email);$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;$users=User::count();
+        $this->assertNull($o->user_id);
+        $this->actingAs($this->buyer)->post($base.'/cuenta')->assertForbidden();
+        $this->app['auth']->forgetGuards();
+        $this->verifyGuest($o);
+        $this->post($base.'/cuenta',['password'=>'do-not-create-123'])->assertSessionHasErrors('account');
+        $this->assertSame($users,User::count());
+        $this->actingAs(User::factory()->create())->post($base.'/cuenta')->assertForbidden();
+        $this->actingAs($this->buyer)->post($base.'/cuenta')->assertRedirect();
+        $this->assertSame($this->buyer->id,$o->fresh()->user_id);
+        $this->assertDatabaseCount('digital_access_grants',0);
+    }
+
+    public function test_login_before_order_recalculates_membership_and_after_order_never_reprices_silently(): void
+    {
+        $this->product->update(['public_price'=>'49.00','member_price'=>'29.00']);$this->collection();
+        Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','type'=>'standard','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $this->get('/productos-digitales/gluteo-perfecto/comprar')->assertOk();
+        $this->post('/login',['email'=>$this->buyer->email,'password'=>'password'])->assertRedirect('/productos-digitales/gluteo-perfecto/comprar');
+        $this->get('/productos-digitales/gluteo-perfecto/comprar')->assertInertia(fn ($p) => $p->where('memberActive',true));
+        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertRedirect();
+        $this->assertSame('29.00',DigitalOrder::sole()->amount);
+    }
+
+    public function test_guest_public_order_can_be_explicitly_replaced_before_payment_only(): void
+    {
+        $o=$this->guestPurchase();$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','type'=>'standard','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $this->get($base.'/login')->assertRedirect('/login');
+        $this->post('/login',['email'=>$this->buyer->email,'password'=>'password'])->assertRedirect($base);
+        $this->get($base)->assertInertia(fn ($p) => $p->where('order.amount','49.00')->where('canReplace',true));
+        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertRedirect($base);
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->post($base.'/sustituir',['not_paid'=>true])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('49.00',$o->fresh()->amount);$this->assertSame('expired',$o->fresh()->status);
+        $new=DigitalOrder::latest('id')->first();$this->assertSame('29.00',$new->amount);$this->assertSame('member',$new->collection_snapshot['qr_tier']);
+        $this->post($base.'/sustituir',['not_paid'=>true])->assertUnprocessable();
+        $this->assertDatabaseCount('digital_orders',2);
+    }
+
+    public function test_guest_qr_is_not_issued_when_shared_resource_has_expired(): void
+    {
+        // Save a real fixture in the shared mode, then expire its existing configuration.
+        $this->product->update(['public_price'=>'49.00','member_price'=>'29.00']);
+        $qrs=app(\App\Services\DigitalProductQr::class);
+        foreach(['49.00','29.00'] as $amount) $qrs->saveShared(['amount'=>$amount,'currency'=>'BOB'],UploadedFile::fake()->image('shared-'.$amount.'.png', (int)$amount, 20),$this->admin->id);
+        $qrs->setShared($this->product,true);
+        $setting=AppSetting::where('key','like',\App\Services\DigitalProductQr::SHARED_PREFIX.'%')->first();$v=$setting->value;$v['valid_until']=now()->subMinute()->toIso8601String();$setting->update(['value'=>$v]);
+        $this->post('/productos-digitales/gluteo-perfecto/comprar',['name'=>'QA','email'=>'qa@qa.invalid'])->assertSessionHasErrors('product');
+        $this->assertDatabaseCount('digital_orders',0);
+    }
+
+    public function test_mail_log_fallback_keeps_guest_order_and_never_claims_message_sent(): void
+    {
+        config(['mail.default'=>'log']);
+        $o=$this->guestPurchase();
+        $this->get('/mi-jakawi/productos-digitales/pedidos/'.$o->reference)->assertInertia(fn ($p) => $p->where('guest.email_sent',false)->where('guest.verified',false)->has('guest.recovery_url'));
+        $this->assertDatabaseCount('digital_order_links',1); // recovery only; no verification token in logs
+        \Illuminate\Support\Facades\Notification::assertNothingSent();
+    }
+
+    public function test_receipt_can_be_reported_after_qr_retirement_without_enabling_new_collection(): void
+    {
+        $o=$this->guestPurchase();$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $setting=AppSetting::where('key',DigitalCollection::KEY)->first();$value=$setting->value;$value['enabled']=false;$setting->update(['value'=>$value]);
+        $this->get($base.'/qr')->assertUnprocessable();
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('paid-before-retirement')])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('under_review',$o->payments()->sole()->status);
+        $this->assertDatabaseCount('digital_access_grants',0);
+    }
+
+    public function test_pending_linked_guest_has_no_right_until_bank_approval_and_old_email_returns_to_login(): void
+    {
+        $o=$this->guestPurchase($this->buyer->email);$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $link=null;\Illuminate\Support\Facades\Notification::assertSentOnDemand(\App\Notifications\DigitalOrderStatus::class,function($n) use (&$link) { $link=$n->url;return true; });
+        $this->verifyGuest($o);
+        $this->actingAs($this->buyer)->post($base.'/cuenta')->assertRedirect();
+        $this->assertDatabaseCount('digital_access_grants',0);
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('linked-before-bank')])->assertRedirect();
+        $e=$this->evidence('LINKED-GUEST-001');$e['received_amount']='49.00';app(DigitalCheckout::class)->confirm($o->payments()->sole(),$this->admin,$e);
+        $this->assertSame($this->product->id,$o->access()->sole()->digital_product_id);
+        $this->assertSame('ready',$o->access()->sole()->delivery_status);
+        $this->app['auth']->forgetGuards();
+        $this->get($link)->assertRedirect('/login');
+        $this->post('/login',['email'=>$this->buyer->email,'password'=>'password'])->assertRedirect($base);
+        $this->get($base)->assertOk();
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->assertDatabaseCount('digital_access_grants',1);
+    }
+
+    public function test_guest_recovery_resends_after_expiry_without_exposing_account_or_creating_orders(): void
+    {
+        $o=$this->guestPurchase();$short=app(\App\Services\DigitalGuestCheckout::class)->shortReference($o);
+        $this->travel(49)->hours();
+        $this->post('/compras-digitales/recuperar',['email'=>'guest@qa.invalid','reference'=>$short])->assertRedirect()->assertSessionHas('success');
+        $this->post('/compras-digitales/recuperar',['email'=>'nobody@qa.invalid','reference'=>$short])->assertRedirect()->assertSessionHas('success');
+        $this->post('/compras-digitales/recuperar',['email'=>'guest@qa.invalid','reference'=>'not-a-reference'])->assertSessionHasErrors('reference');
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->assertDatabaseCount('digital_order_links',2);
+    }
+
+    public function test_guest_inbox_proof_is_order_scoped_and_bank_review_blocks_member_replacement(): void
+    {
+        $o=$this->guestPurchase();$base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->verifyGuest($o);
+        $this->post($base.'/comprobante',['receipt'=>$this->pdf('cannot-reprice-paid')])->assertRedirect();
+        Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','type'=>'standard','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $this->actingAs($this->buyer)->post($base.'/sustituir',['not_paid'=>true])->assertUnprocessable();
+        $this->assertSame('49.00',$o->fresh()->amount);
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->withSession(['digital.verified.'.$o->id=>['email'=>'other@qa.invalid','until'=>now()->addMinute()->timestamp]])->post($base.'/cuenta')->assertForbidden();
+    }
 }

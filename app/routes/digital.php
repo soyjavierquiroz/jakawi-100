@@ -14,14 +14,25 @@ Route::middleware('web')->group(function () {
     Route::get('/productos-digitales', [DigitalProductController::class, 'index'])->name('digital.index');
     Route::get('/productos-digitales/{product:slug}', [DigitalProductController::class, 'show'])->name('digital.show');
     Route::get('/productos-digitales/{product:slug}/comprar', [DigitalProductController::class, 'show'])->middleware('throttle:30,1')->name('digital.buy');
-    Route::middleware(['auth', 'throttle:30,1'])->group(function () {
-        Route::post('/productos-digitales/{product:slug}/regalo-bienvenida', [\App\Http\Controllers\DigitalGiftController::class, 'welcome']);
-        Route::post('/productos-digitales/{product:slug}/regalo-promocional', [\App\Http\Controllers\DigitalGiftController::class, 'promotional']);
+    Route::get('/compras-digitales/recuperar', fn () => \Inertia\Inertia::render('digital/recover'));
+    Route::post('/compras-digitales/recuperar', [DigitalOrderController::class, 'requestRecovery'])->middleware('throttle:3,10,digital-recovery-email');
+    Route::get('/compras-digitales/{order:reference}/recuperar/{token}', [DigitalOrderController::class, 'recover'])->middleware('throttle:20,1,digital-recovery')->name('digital.orders.recover');
+    Route::middleware('throttle:30,1,digital-checkout')->group(function () {
         Route::post('/productos-digitales/{product:slug}/comprar', [DigitalOrderController::class, 'start'])->name('digital.orders.start');
-        Route::get('/mi-jakawi/productos-digitales', [DigitalOrderController::class, 'library'])->name('digital.library');
         Route::get('/mi-jakawi/productos-digitales/pedidos/{order:reference}', [DigitalOrderController::class, 'show'])->name('digital.orders.show');
         Route::get('/mi-jakawi/productos-digitales/pedidos/{order:reference}/qr', [DigitalOrderController::class, 'qr'])->name('digital.orders.qr');
         Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/comprobante', [DigitalOrderController::class, 'report'])->name('digital.orders.report');
+        Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/cambiar-cuenta', [DigitalOrderController::class, 'switchAccount']);
+        Route::get('/mi-jakawi/productos-digitales/pedidos/{order:reference}/login', [DigitalOrderController::class, 'login']);
+        Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/correo', [DigitalOrderController::class, 'email'])->middleware('throttle:3,10,digital-email');
+        Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/verificar', [DigitalOrderController::class, 'verify']);
+        Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/cuenta', [DigitalOrderController::class, 'complete'])->middleware('throttle:5,10,digital-account');
+        Route::post('/mi-jakawi/productos-digitales/pedidos/{order:reference}/sustituir', [DigitalOrderController::class, 'replace'])->middleware('auth');
+    });
+    Route::middleware(['auth', 'throttle:30,1'])->group(function () {
+        Route::post('/productos-digitales/{product:slug}/regalo-bienvenida', [\App\Http\Controllers\DigitalGiftController::class, 'welcome']);
+        Route::post('/productos-digitales/{product:slug}/regalo-promocional', [\App\Http\Controllers\DigitalGiftController::class, 'promotional']);
+        Route::get('/mi-jakawi/productos-digitales', [DigitalOrderController::class, 'library'])->name('digital.library');
         Route::get('/mi-jakawi/productos-digitales/accesos/{access}/app', [\App\Http\Controllers\HostedAppController::class, 'open'])->name('digital.app');
         Route::get('/mi-jakawi/productos-digitales/accesos/{access}/pdf', [DigitalOrderController::class, 'download'])->name('digital.download');
     });

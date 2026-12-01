@@ -35,20 +35,25 @@ class DigitalCheckout
         return ((int) $a) * 100 + (int) str_pad(substr($b, 0, 2), 2, '0');
     }
 
-    public function audit(User $actor, string $action, DigitalOrder $order, array $metadata = []): void
+    public function audit(?User $actor, string $action, DigitalOrder $order, array $metadata = []): void
     {
-        AuditLog::create(['actor_user_id' => $actor->id, 'action' => $action, 'subject_type' => DigitalOrder::class, 'subject_id' => $order->id, 'metadata' => $metadata]);
+        AuditLog::create(['actor_user_id' => $actor?->id, 'action' => $action, 'subject_type' => DigitalOrder::class, 'subject_id' => $order->id, 'metadata' => $metadata]);
     }
 
-    public function start(User $user, DigitalProduct $product): DigitalOrder
+    public function start(?User $user, DigitalProduct $product, array $guest = [], ?string $checkoutKey = null): DigitalOrder
     {
-        return $this->transaction(function () use ($user, $product) {
-            $user = User::lockForUpdate()->findOrFail($user->id);
+        return $this->transaction(function () use ($user, $product, $guest, $checkoutKey) {
+            $user = $user ? User::lockForUpdate()->findOrFail($user->id) : null;
+            abort_unless($user || (filled($guest['name'] ?? null) && filled($guest['email'] ?? null) && $checkoutKey), 422);
             $product = DigitalProduct::published()->lockForUpdate()->findOrFail($product->id);
             app(DigitalCatalog::class)->assertInternal($product);
             \App\Models\AppSetting::where('key', DigitalCollection::KEY)->lockForUpdate()->first();
-            $existing = DigitalOrder::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'pending')->lockForUpdate()->first();
-            if ($existing && ($existing->expires_at->isFuture() || $existing->payments()->where('status', 'under_review')->exists())) {
+            $existing = DigitalOrder::where('digital_product_id', $product->id)->where('status', 'pending')
+                ->where(function ($q) use ($user, $checkoutKey) {
+                    if ($user) $q->where('user_id', $user->id);
+                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->whereNull('user_id')->where('checkout_key', $checkoutKey));
+                })->lockForUpdate()->first();
+            if ($existing && ((! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
                 return $existing;
             }
             if ($existing) {
@@ -58,28 +63,47 @@ class DigitalCheckout
             if (! $sale->canSell($product)) {
                 throw ValidationException::withMessages(['product' => implode(' ', $sale->missing($product)) ?: 'El propietario todavía no ha autorizado la venta de este producto.']);
             }
-            abort_if(DigitalAccessGrant::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'active')->exists(), 422, 'Ya tienes este producto en tu biblioteca.');
+            abort_if($user && DigitalAccessGrant::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'active')->exists(), 422, 'Ya tienes este producto en tu biblioteca.');
             abort_unless($product->public_price && ($product->delivery_type === 'hosted_app' ? app(HostedApps::class)->ready($product) : ($product->file_path && Storage::disk('digital-private')->exists($product->file_path))), 422, 'Producto pendiente de preparar.');
             \App\Models\AppSetting::where('key', app(DigitalProductQr::class)->key($product))->lockForUpdate()->first();
             abort_unless(app(DigitalProductQr::class)->missing($product) === [], 422, 'Completa ambos precios y QR del producto.');
-            $membership = $user->activeMembership()->lockForUpdate()->first();
-            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user->id, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => app(DigitalProductQr::class)->snapshot($product, $membership !== null), 'status' => 'pending', 'expires_at' => now()->addHours(24)]);
+            $membership = $user?->activeMembership()->lockForUpdate()->first();
+            $snapshot = app(DigitalProductQr::class)->snapshot($product, $membership !== null);
+            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user?->id, 'buyer_name' => $user?->name ?? trim($guest['name']), 'buyer_email' => $user?->email ?? mb_strtolower(trim($guest['email'])), 'checkout_key' => $user ? null : $checkoutKey, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => $snapshot, 'status' => 'pending', 'expires_at' => $snapshot['valid_until'] ?? null]);
             $this->audit($user, 'digital_order_started', $order);
             app(DigitalMeasurement::class)->record('digital_checkout_started', $order, $order);
             app(DigitalMeasurement::class)->record('digital_order_pending', $order, $order);
+            if ($user) DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyOrder($order));
 
             return $order;
         });
     }
 
-    public function report(DigitalOrder $order, User $user, UploadedFile $receipt): DigitalPayment
+    public function replace(DigitalOrder $order, User $user): DigitalOrder
     {
-        return $this->transaction(function () use ($order, $user, $receipt) {
+        return $this->transaction(function () use ($order, $user) {
+            // Match start's user -> product -> order lock ordering.
+            User::lockForUpdate()->findOrFail($user->id);
+            $product = DigitalProduct::lockForUpdate()->findOrFail($order->digital_product_id);
             $order = DigitalOrder::lockForUpdate()->findOrFail($order->id);
-            abort_unless($order->user_id === $user->id, 403);
-            abort_unless($order->status === 'pending' && $order->expires_at->isFuture(), 422, 'Pedido vencido o ya procesado.');
-            \App\Models\AppSetting::where('key', DigitalCollection::KEY)->lockForUpdate()->first();
-            abort_unless(app(DigitalProductQr::class)->orderReady($order), 422, 'La configuración de cobro cambió. Contacta con soporte.');
+            abort_unless(($order->user_id === null || $order->user_id === $user->id)
+                && $order->status === 'pending' && ! $order->payments()->exists()
+                && $user->hasActiveMembership() && ! $order->member_at_purchase
+                && self::cents($product->member_price) < self::cents($order->amount), 422, 'Este pedido no puede sustituirse.');
+            $order->update(['status'=>'expired']);
+            $new = $this->start($user, $product);
+            $this->audit($user, 'digital_order_replaced', $order, ['replacement_reference'=>$new->reference]);
+            return $new;
+        });
+    }
+
+    public function report(DigitalOrder $order, ?User $user, UploadedFile $receipt, array $reported = []): DigitalPayment
+    {
+        return $this->transaction(function () use ($order, $user, $receipt, $reported) {
+            $order = DigitalOrder::lockForUpdate()->findOrFail($order->id);
+            abort_unless($order->user_id !== null ? $order->user_id === $user?->id : request()->session()->get('digital.orders.'.$order->id) === true, 403);
+            abort_unless($order->status === 'pending', 422, 'Pedido ya procesado.');
+            // A buyer may have paid before a shared QR was retired. Bank review remains authoritative.
             $hash = hash_file('sha256', $receipt->getRealPath());
             $existing = DigitalPayment::where('receipt_sha256', $hash)->first();
             if ($existing) {
@@ -89,8 +113,9 @@ class DigitalCheckout
             }
             abort_if($order->payments()->where('status', 'under_review')->exists(), 422, 'Ya hay un comprobante en revisión.');
             $file = app(DigitalFiles::class)->store($receipt, 'receipts');
-            $payment = $order->payments()->create(['receipt_path' => $file['path'], 'receipt_sha256' => $file['sha256'], 'status' => 'under_review']);
+            $payment = $order->payments()->create(['receipt_path' => $file['path'], 'receipt_sha256' => $file['sha256'], 'status' => 'under_review', 'reported_bank_reference' => $reported['reported_bank_reference'] ?? null, 'reported_paid_at' => $reported['reported_paid_at'] ?? null]);
             $this->audit($user, 'digital_payment_reported', $order, ['payment_id' => $payment->id]);
+            DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyReceipt($order));
 
             return $payment;
         });
@@ -118,18 +143,30 @@ class DigitalCheckout
             $file = app(DigitalFiles::class)->store($evidence['statement'], 'statements');
             $payment->update(['status' => 'confirmed', 'bank_account_key' => $order->collection_snapshot['account_key'], 'bank_reference' => $reference, 'bank_date' => $evidence['bank_date'], 'received_amount' => $order->amount, 'currency' => $order->currency, 'statement_path' => $file['path'], 'statement_sha256' => $file['sha256'], 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
             $order->update(['status' => 'confirmed', 'confirmed_at' => now()]);
-            $grant = DigitalAccessGrant::firstOrCreate(['digital_order_id' => $order->id], ['user_id' => $order->user_id, 'digital_product_id' => $order->digital_product_id, 'status' => 'active', 'delivery_status' => 'pending', 'granted_at' => now()]);
             $this->audit($admin, 'digital_payment_confirmed', $order, ['payment_id' => $payment->id, 'bank_reference' => $reference, 'statement_sha256' => $file['sha256']]);
             app(DigitalMeasurement::class)->record('digital_purchase_confirmed', $order, $order);
-            $this->deliver($grant, $admin);
+            if ($order->user_id !== null) $this->grantPaidOrder($order, $admin);
+            else DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->sendConfirmation($order));
 
             return $order->refresh();
         });
     }
 
+    public function grantPaidOrder(DigitalOrder $order, User $actor): void
+    {
+        abort_unless($order->status === 'confirmed' && $order->user_id !== null && ($actor->is_admin || $actor->id === $order->user_id), 403);
+        $grant = DigitalAccessGrant::firstOrCreate(['digital_order_id' => $order->id], ['user_id' => $order->user_id, 'digital_product_id' => $order->digital_product_id, 'status' => 'active', 'delivery_status' => 'pending', 'granted_at' => now()]);
+        $this->fulfill($grant, $actor);
+    }
+
     public function deliver(DigitalAccessGrant $grant, User $admin): void
     {
         abort_unless($admin->is_admin, 403);
+        $this->fulfill($grant, $admin);
+    }
+
+    private function fulfill(DigitalAccessGrant $grant, User $admin): void
+    {
         $this->transaction(function () use ($grant, $admin) {
             $order = DigitalOrder::lockForUpdate()->findOrFail($grant->digital_order_id);
             $grant = DigitalAccessGrant::lockForUpdate()->findOrFail($grant->id);
@@ -149,6 +186,7 @@ class DigitalCheckout
             $this->audit($admin, $valid ? 'digital_access_granted' : 'digital_delivery_failed', $order, ['grant_id' => $grant->id]);
             if ($valid) {
                 app(DigitalMeasurement::class)->record('digital_access_granted', $grant, $order);
+                DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyReady($order));
             }
         });
     }
@@ -179,8 +217,8 @@ class DigitalCheckout
             abort_unless($order->status === 'confirmed' && trim($reference) !== '' && trim($reason) !== '', 422);
             $payment = $order->payments()->where('status', 'confirmed')->lockForUpdate()->firstOrFail();
             $payment->update(['status' => 'refunded', 'refund_reference' => $reference, 'refund_amount' => $order->amount, 'refunded_by' => $admin->id]);
-            $grant = $order->access()->lockForUpdate()->firstOrFail();
-            $grant->update(['status' => 'revoked', 'revoked_at' => now()]);
+            $grant = $order->access()->lockForUpdate()->first();
+            $grant?->update(['status' => 'revoked', 'revoked_at' => now()]);
             $order->update(['status' => 'refunded', 'refunded_at' => now()]);
             $this->audit($admin,'digital_refund_recorded',$order,['reference' => $reference, 'reason' => $reason, 'amount' => $order->amount]);
         });

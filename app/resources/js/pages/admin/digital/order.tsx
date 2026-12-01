@@ -7,6 +7,8 @@ type Payment = {
     status: string;
     review_note: string | null;
     bank_reference: string | null;
+    reported_bank_reference: string | null;
+    reported_paid_at: string | null;
 };
 type Order = {
     reference: string;
@@ -21,6 +23,8 @@ type Order = {
         account: string;
         holder: string;
         account_key: string;
+        qr_tier: string;
+        shared_key?: string;
     };
     payments: Payment[];
     access: {
@@ -58,6 +62,9 @@ function Review({
             >
                 Descargar comprobante
             </a>
+            {p.reported_bank_reference && <p className="mt-2 text-sm">Referencia reportada (sin verificar): {p.reported_bank_reference}</p>}
+            {p.reported_paid_at && <p className="mt-2 text-sm">Pago reportado: {new Date(p.reported_paid_at).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>}
+            <p className="mt-2 text-sm">QR {o.collection.shared_key ? 'compartido' : 'específico'} · {o.collection.qr_tier === 'member' ? 'miembro' : 'público'}</p>
             {p.bank_reference ? (
                 <>
                     <p>Ingreso: {p.bank_reference}</p>

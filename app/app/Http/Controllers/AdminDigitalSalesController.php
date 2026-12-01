@@ -116,16 +116,21 @@ class AdminDigitalSalesController extends Controller
             $q->where('status', $data['status']);
         }
         if ($data['q'] ?? null) {
-            $q->where(fn ($q) => $q->where('reference', 'ilike', '%'.addcslashes($data['q'], '\\%_').'%')->orWhere('product_name', 'ilike', '%'.addcslashes($data['q'], '\\%_').'%'));
+            $search = '%'.addcslashes($data['q'], '\\%_').'%';
+            $q->where(function ($query) use ($search, $data) {
+                $query->whereRaw('reference::text ILIKE ?', [$search])->orWhere('product_name', 'ilike', $search)
+                    ->orWhere('buyer_email', 'ilike', $search)->orWhere('buyer_name', 'ilike', $search);
+                if (preg_match('/^JK-([0-9]{1,18})$/iD', trim($data['q']), $match)) $query->orWhere('id', (int) $match[1]);
+            });
         }
         $confirmed = DigitalPayment::whereIn('status', ['confirmed', 'refunded'])->selectRaw('currency,sum(received_amount) as gross,sum(COALESCE(refund_amount,0)) as refunds')->groupBy('currency')->get();
 
-        return Inertia::render('admin/digital/orders', ['orders' => $q->paginate(25)->withQueryString(), 'totals' => $confirmed]);
+        return Inertia::render('admin/digital/orders', ['orders' => $q->paginate(25)->withQueryString()->through(function ($order) { $order->setAttribute('buyer', $order->user?->only('name','email') ?? ['name'=>$order->buyer_name,'email'=>$order->buyer_email]); return $order; }), 'totals' => $confirmed]);
     }
 
     public function show(DigitalOrder $order)
     {
-        return Inertia::render('admin/digital/order', ['order' => $order->toArray() + ['collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency', 'account_key'])), 'buyer' => $order->user->only('name', 'email'), 'payments' => $order->payments()->orderByDesc('id')->get(), 'access' => $order->access], 'audit' => AuditLog::where('subject_type', DigitalOrder::class)->where('subject_id', $order->id)->latest('id')->get(['id', 'action', 'metadata', 'created_at'])]);
+        return Inertia::render('admin/digital/order', ['order' => $order->toArray() + ['collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency', 'account_key', 'qr_tier', 'shared_key'])), 'buyer' => $order->user?->only('name', 'email') ?? ['name'=>$order->buyer_name, 'email'=>$order->buyer_email], 'payments' => $order->payments()->orderByDesc('id')->get(), 'access' => $order->access], 'audit' => AuditLog::where('subject_type', DigitalOrder::class)->where('subject_id', $order->id)->latest('id')->get(['id', 'action', 'metadata', 'created_at'])]);
     }
 
     public function file(DigitalPayment $payment, string $kind, DigitalFiles $files)

@@ -9,7 +9,7 @@ type Order = {
     amount: string;
     currency: string;
     status: string;
-    user: { name: string };
+    buyer: { name: string; email: string };
 };
 export default function Orders({
     orders,
@@ -75,7 +75,7 @@ export default function Orders({
                         href={`/admin/digital/pedidos/${o.reference}`}
                     >
                         <p className="font-bold">
-                            {o.product_name} · {o.user.name}
+                            {o.product_name} · {o.buyer.name}
                         </p>
                         <p className="mt-2">
                             {digitalMoney(o.amount, o.currency)} ·{' '}
