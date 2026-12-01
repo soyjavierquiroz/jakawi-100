@@ -49,14 +49,22 @@ class DigitalOrderController extends Controller
         $guest = $order->user_id === null;
         $payer = $order->hasEmailBeneficiary() && $request->user()?->id !== $order->user_id;
         $product = $order->product;
+        $payment = $order->payments()->latest('id')->first();
+        $grant = $order->access;
+        $restricted = $grant?->status === 'suspended' || $payment?->reconciliation_status === 'disputed';
+        $accessReady = ! $restricted && $grant?->status === 'active' && $grant?->delivery_status === 'ready' && $order->accessAuthorized();
         $verified = $guest && $guests->verified($request, $order);
         return Inertia::render('digital/order', [
             'order' => ($payer ? $order->only(['reference','product_name','product_slug','public_price','status','amount','currency','expires_at','member_at_purchase','access_terms','support_information']) : $order->toArray()) + ['short_reference'=>$guests->shortReference($order),
                 'cover_url' => app(\App\Services\MediaUrl::class)->url($product?->cover_path, 'hero'),
                 'collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency'])),
-                'payments' => $order->payments()->orderByDesc('id')->get(['id', 'status', 'review_note', 'created_at']),
+                'payments' => $order->payments()->orderByDesc('id')->get(['id', 'status', 'review_note', 'created_at','validation_status','reconciliation_status']),
+                'access_ready'=>$accessReady, 'restricted'=>$restricted,
                 'delivery_type' => $product?->delivery_type ?? 'pdf', 'access' => $payer ? null : $order->access?->only(['id', 'status', 'delivery_status'])],
-            'canCollect' => $order->status === 'pending' && (! $order->expires_at || $order->expires_at->isFuture()) && app(\App\Services\DigitalProductQr::class)->orderReady($order),
+            'trackingUrl' => ($guest || $payer) ? $guests->recoveryUrl($request,$order) : url($guests->orderPath($order)),
+            'validation' => ['status'=>$payment?->validation_status, 'reconciliation'=>$payment?->reconciliation_status,
+                'message'=>$payment?->validation_status === 'rejected' ? ($payment->review_note ?? 'Sube una imagen completa y nítida del comprobante.') : null],
+            'canCollect' => ! $order->accessAuthorized() && $order->status === 'pending' && (! $order->expires_at || $order->expires_at->isFuture()) && app(\App\Services\DigitalProductQr::class)->orderReady($order),
             'canReplace' => ! $payer && $request->user()?->hasActiveMembership() && ! $order->member_at_purchase && $order->status === 'pending'
                 && ! $order->payments()->exists() && $product?->member_price && DigitalCheckout::cents($product->member_price) < DigitalCheckout::cents($order->amount),
             'memberPrice' => $product?->member_price,
@@ -90,7 +98,7 @@ class DigitalOrderController extends Controller
             abort_if($data['reported_paid_at']->isFuture(), 422, 'La fecha del pago no puede ser futura.');
         }
         $checkout->report($order, $request->user(), $request->file('receipt'), $data);
-        return back()->with('success', 'Recibimos tu comprobante. Estamos verificando tu pago.');
+        return back()->with('success', 'Estamos validando tu comprobante…');
     }
 
     public function recover(Request $request, DigitalOrder $order, string $token, DigitalGuestCheckout $guests)
@@ -187,7 +195,7 @@ class DigitalOrderController extends Controller
         return DB::transaction(function () use ($request, $access) {
             $order = DigitalOrder::lockForUpdate()->findOrFail($access->digital_order_id);
             $access = DigitalAccessGrant::lockForUpdate()->findOrFail($access->id);
-            abort_unless($access->user_id === $request->user()->id && $order->user_id === $request->user()->id && $order->status === 'confirmed' && $access->status === 'active' && $access->delivery_status === 'ready', 403);
+            abort_unless($access->user_id === $request->user()->id && $order->user_id === $request->user()->id && $order->accessAuthorized() && $access->status === 'active' && $access->delivery_status === 'ready', 403);
             $disk = Storage::disk('digital-private');
             abort_unless($disk->exists($order->file_path), 404);
             // Capture authorized bytes before releasing the lock; refunds cannot race authorization.

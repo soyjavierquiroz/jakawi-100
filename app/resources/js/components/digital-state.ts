@@ -8,6 +8,7 @@ export const digitalState = (state: string) =>
         rejected: 'Rechazado',
         active: 'Habilitado',
         revoked: 'Revocado',
+        suspended: 'Acceso temporalmente restringido',
         ready: 'PDF disponible',
         failed: 'Entrega pendiente de corrección',
     })[state] ?? state;

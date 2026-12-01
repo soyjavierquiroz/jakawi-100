@@ -98,7 +98,7 @@ Artisan::command('identity:prune-nonces', function () {
 })->purpose('Prune expired identity transport nonces without deleting links or subjects');
 Schedule::command('identity:prune-nonces')->hourly()->withoutOverlapping();
 
-Artisan::command('bank:reconcile-jakawi', function () { $this->info(app(\App\Services\JakawiBankReconciliation::class)->run().' pagos conciliados automáticamente.'); });
+Artisan::command('bank:reconcile-jakawi', function () { $this->info((app(\App\Services\JakawiBankReconciliation::class)->run()+app(\App\Services\DigitalPaymentVerification::class)->reconcile()).' pagos conciliados automáticamente.'); });
 Schedule::command('bank:reconcile-jakawi')->everyMinute()->withoutOverlapping(10);
 
 // Preview by default; never visits receipts, archived PDFs or unrelated namespaces.

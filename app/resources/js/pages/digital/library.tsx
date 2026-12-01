@@ -52,8 +52,9 @@ export default function Library({
                             </h2>
                             <p className="mt-2">
                                 {digitalMoney(o.amount, o.currency)} ·{' '}
-                                {digitalState(o.status)}
+                                {o.access?.status === 'suspended' ? 'Acceso temporalmente restringido' : o.access?.status === 'active' && o.access.delivery_status === 'ready' ? 'Acceso disponible' : digitalState(o.status)}
                             </p>
+                            {o.access?.status === 'suspended' && <p className="mt-3 text-sm">No pudimos conciliar el pago de este pedido. Si ya realizaste el pago, contacta con soporte para revisarlo.</p>}
                             {o.access ? (
                                 <p className="mt-2 text-sm">
                                     Acceso: {digitalState(o.access.status)} ·{' '}

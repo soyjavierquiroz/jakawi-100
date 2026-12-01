@@ -167,7 +167,7 @@ class DigitalGuestCheckout
             DB::table('digital_orders')->where('id', $locked->id)->whereNull('user_id')->update(['user_id'=>$user->id, 'buyer_verified_at'=>now(), 'updated_at'=>now()]);
             $locked->refresh();
             app(DigitalCheckout::class)->audit($user, 'digital_guest_linked', $locked);
-            if ($locked->status === 'confirmed') app(DigitalCheckout::class)->grantPaidOrder($locked, $user);
+            if ($locked->accessAuthorized()) app(DigitalCheckout::class)->grantPaidOrder($locked, $user);
             return $user;
         });
         if ($newUser) {
@@ -190,6 +190,13 @@ class DigitalGuestCheckout
         if (! $this->mailReady()) return;
         $url = $order->user_id ? url($this->orderPath($order)) : $this->link($order, 'recovery')['url'];
         \App\Jobs\SendDigitalOrderEmail::dispatch($order->id, $url, 'receipt');
+    }
+
+    public function notifyEvent(DigitalOrder $order, string $stage, string $event): void
+    {
+        if (! $this->mailReady()) return;
+        $url = $order->user_id ? url($this->orderPath($order)) : $this->link($order, 'recovery')['url'];
+        \App\Jobs\SendDigitalOrderEmail::dispatch($order->id, $url, $stage, eventKey: $event);
     }
 
     public function notifyReady(DigitalOrder $order): void

@@ -13,16 +13,17 @@ class DigitalOrderStatus extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $ready = $this->stage === 'ready';
+        $ready = in_array($this->stage,['ready','restored'],true);
+        $restricted = $this->stage === 'restricted';
         $receipt = $this->stage === 'receipt';
         $guest = $this->stage === 'confirmation';
         return (new MailMessage)
-            ->subject($ready ? 'Tu aplicación JAKAWI está disponible' : ($receipt ? 'Comprobante recibido · '.$this->reference : 'Tu compra en JAKAWI · '.$this->reference))
+            ->subject($restricted ? 'Revisa el pago de tu pedido JAKAWI' : ($ready ? 'Tu aplicación JAKAWI está disponible' : ($receipt ? 'Comprobante recibido · '.$this->reference : 'Tu compra en JAKAWI · '.$this->reference)))
             ->greeting('Hola')
             ->line($this->product.' · '.$this->amount)
             ->line('Pedido '.$this->reference)
-            ->line($ready ? 'Verificamos el ingreso bancario. Tu acceso está disponible en Mis productos digitales.' : ($receipt ? 'Recibimos tu comprobante. Estamos verificando el pago.' : 'Conservamos tu pedido. Verificaremos el pago para activar tu aplicación.'))
+            ->line($restricted ? 'Acceso temporalmente restringido. No pudimos conciliar el pago de este pedido. Contacta con soporte para revisarlo.' : ($ready ? ($this->stage === 'restored' ? 'Tu acceso fue restaurado. Ya puedes abrir tu aplicación desde Mi JAKAWI.' : '¡Tu aplicación está lista! Ya puedes acceder desde Mis productos digitales.') : ($receipt ? 'Recibimos tu comprobante. Estamos verificando el pago.' : 'Conservamos tu pedido. Paga con QR y sube tu comprobante para validar tu pago.')))
             ->action($ready ? 'Abrir mis productos' : ($guest ? 'Ver mi compra y verificar mi correo' : 'Ver el estado de mi compra'), $this->url)
-            ->line(($ready || $this->stage === 'order') ? 'Ingresa con tu cuenta JAKAWI.' : ($receipt ? 'Puedes consultar el estado de tu compra desde tu enlace personal. No lo compartas.' : 'Este enlace personal vence en 48 horas. Ábrelo y confirma tu correo para completar tu acceso. No lo compartas.'));
+            ->line(($ready || $restricted || $this->stage === 'order') ? 'Ingresa con tu cuenta JAKAWI.' : ($receipt ? 'Puedes consultar el estado de tu compra desde tu enlace personal. No lo compartas.' : 'Este enlace personal vence en 48 horas. Ábrelo y confirma tu correo para completar tu acceso. No lo compartas.'));
     }
 }

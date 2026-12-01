@@ -104,7 +104,7 @@ class HostedApps
     {
         return $grant->status === 'active' && ! $grant->revoked_at && $grant->delivery_status === 'ready'
             && $this->registered(DigitalProduct::findOrFail($grant->digital_product_id))
-            && ($grant->source === 'gift' || $grant->order?->status === 'confirmed');
+            && ($grant->source === 'gift' || $grant->order?->accessAuthorized() === true);
     }
 
     public function issue(DigitalAccessGrant $grant): string

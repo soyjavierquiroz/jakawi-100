@@ -93,6 +93,7 @@ class AdminDigitalSalesController extends Controller
         abort_unless(str_starts_with($setting->key, \App\Services\DigitalProductQr::SHARED_PREFIX), 404);
         $path = $setting->value[$kind === 'qr' ? 'qr_path' : 'evidence_path'] ?? null;
         abort_unless($path, 404);
+        if ($kind === 'statement' && $payment->statement_disk === 'membership-private') return \Illuminate\Support\Facades\Storage::disk('membership-private')->download($path, 'extracto.pdf', ['Cache-Control'=>'private, no-store']);
         return $files->response($path, basename($path), false);
     }
 
@@ -130,7 +131,7 @@ class AdminDigitalSalesController extends Controller
 
     public function show(DigitalOrder $order)
     {
-        return Inertia::render('admin/digital/order', ['order' => $order->toArray() + ['collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency', 'account_key', 'qr_tier', 'shared_key'])), 'buyer' => $order->user?->only('name', 'email') ?? ['name'=>$order->buyer_name, 'email'=>$order->buyer_email], 'payments' => $order->payments()->orderByDesc('id')->get(), 'access' => $order->access], 'audit' => AuditLog::where('subject_type', DigitalOrder::class)->where('subject_id', $order->id)->latest('id')->get(['id', 'action', 'metadata', 'created_at'])]);
+        return Inertia::render('admin/digital/order', ['order' => $order->toArray() + ['collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency', 'account_key', 'qr_tier', 'shared_key'])), 'buyer' => $order->user?->only('name', 'email') ?? ['name'=>$order->buyer_name, 'email'=>$order->buyer_email], 'payments' => $order->payments()->orderByDesc('id')->get()->each(fn ($p) => $p->setAttribute('statement_available',filled($p->statement_path)))->makeVisible(['validation_result','reconciliation_evidence']), 'access' => $order->access], 'audit' => AuditLog::where('subject_type', DigitalOrder::class)->where('subject_id', $order->id)->latest('id')->get(['id', 'action', 'metadata', 'created_at'])]);
     }
 
     public function file(DigitalPayment $payment, string $kind, DigitalFiles $files)
@@ -139,6 +140,7 @@ class AdminDigitalSalesController extends Controller
         $path = $payment->{$kind.'_path'};
         abort_unless($path, 404);
 
+        if ($kind === 'statement' && $payment->statement_disk === 'membership-private') return \Illuminate\Support\Facades\Storage::disk('membership-private')->download($path, 'extracto.pdf', ['Cache-Control'=>'private, no-store']);
         return $files->response($path, $kind.'.'.pathinfo($path, PATHINFO_EXTENSION));
     }
 
@@ -163,6 +165,25 @@ class AdminDigitalSalesController extends Controller
     {
         $checkout->deliver($access, $request->user());
 
+        return back();
+    }
+
+    public function dispute(Request $request, DigitalPayment $payment)
+    {
+        $data = $request->validate(['import_id'=>'required|integer|exists:membership_bank_imports,id','reason'=>'required|string|max:3000','complete_statement'=>'accepted']);
+        app(\App\Services\DigitalPaymentVerification::class)->dispute($payment, $request->user(), $data['import_id'], $data['reason'], true);
+        return back()->with('success','Incidencia bancaria registrada; solo el acceso de este pedido está restringido.');
+    }
+
+    public function retryValidation(Request $request, DigitalPayment $payment)
+    {
+        DB::transaction(function () use ($payment) {
+            $payment = DigitalPayment::lockForUpdate()->findOrFail($payment->id);
+            abort_unless($payment->status === 'under_review' && $payment->validation_status === 'review_required',422);
+            $version = (string) \Illuminate\Support\Str::uuid();
+            $payment->update(['validation_version'=>$version,'validation_status'=>'queued','validation_attempts'=>0,'validation_claimed_at'=>null]);
+            \App\Jobs\ValidateDigitalReceipt::dispatch($payment->id,$version);
+        });
         return back();
     }
 

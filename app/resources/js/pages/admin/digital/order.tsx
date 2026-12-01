@@ -5,6 +5,11 @@ import AdminLayout from '../layout';
 type Payment = {
     id: number;
     status: string;
+    validation_status?: string | null;
+    reconciliation_status?: string | null;
+    validation_result?: Record<string, unknown>;
+    reconciliation_evidence?: Record<string, unknown>;
+    statement_available?: boolean;
     review_note: string | null;
     bank_reference: string | null;
     reported_bank_reference: string | null;
@@ -51,6 +56,7 @@ function Review({
         statement: null as File | null,
     });
     const reject = useForm({ reason: '' });
+    const discrepancy = useForm({ import_id: '', reason: '', complete_statement: false });
     return (
         <section className="mt-5 rounded-xl border border-border p-5">
             <h2 className="font-bold">
@@ -65,19 +71,21 @@ function Review({
             {p.reported_bank_reference && <p className="mt-2 text-sm">Referencia reportada (sin verificar): {p.reported_bank_reference}</p>}
             {p.reported_paid_at && <p className="mt-2 text-sm">Pago reportado: {new Date(p.reported_paid_at).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>}
             <p className="mt-2 text-sm">QR {o.collection.shared_key ? 'compartido' : 'específico'} · {o.collection.qr_tier === 'member' ? 'miembro' : 'público'}</p>
+            {p.validation_status && <div className="mt-3 text-sm"><p>Validación inicial IA: <strong>{p.validation_status}</strong> · Conciliación: <strong>{p.reconciliation_status ?? 'pendiente'}</strong></p><details className="mt-2"><summary className="min-h-10 cursor-pointer">Evidencia de validación y conciliación</summary><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-surface-muted p-3 text-xs">{JSON.stringify({validation: p.validation_result, reconciliation: p.reconciliation_evidence}, null, 2)}</pre></details>{p.validation_status === 'review_required' && <button className="min-h-11 font-bold text-brand underline" onClick={() => router.post(`/admin/digital/pagos/${p.id}/reintentar-ia`)}>Reintentar IA con el comprobante guardado</button>}</div>}
+            {p.validation_status === 'approved' && p.reconciliation_status !== 'disputed' && o.status !== 'refunded' && <details className="mt-3 rounded-xl border border-border p-4"><summary className="min-h-11 cursor-pointer font-semibold">Registrar discrepancia bancaria confirmada</summary><form className="mt-3 grid gap-3" onSubmit={e => {e.preventDefault(); discrepancy.post(`/admin/digital/pagos/${p.id}/discrepancia`);}}><p className="text-sm">Utiliza el extracto ya importado y validado de la cuenta y período de este pago. La ausencia en un extracto parcial no permite restringir.</p><label className="grid gap-2 text-sm">ID del extracto existente<input required type="number" min="1" value={discrepancy.data.import_id} onChange={e => discrepancy.setData('import_id',e.target.value)} className="min-h-11 rounded-lg border px-3" /></label><label className="grid gap-2 text-sm">Evidencia de discrepancia<textarea required value={discrepancy.data.reason} onChange={e => discrepancy.setData('reason',e.target.value)} className="rounded-lg border p-3" /></label><label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={discrepancy.data.complete_statement} onChange={e => discrepancy.setData('complete_statement',e.target.checked)} />Confirmé que el extracto cubre íntegramente el período y demuestra que este pago no corresponde.</label><button disabled={discrepancy.processing} className="min-h-12 rounded-xl border px-4 font-bold">Restringir únicamente este pedido</button>{Object.values(discrepancy.errors).map((e,i)=><p role="alert" key={i}>{e}</p>)}</form></details>}
             {p.bank_reference ? (
                 <>
-                    <p>Ingreso: {p.bank_reference}</p>
-                    <a
+                    <p>{p.reconciliation_status === 'reconciled' ? 'Ingreso conciliado' : 'Referencia del comprobante'}: {p.bank_reference}</p>
+                    {p.statement_available && <a
                         className="text-brand underline"
                         href={`/admin/digital/pagos/${p.id}/statement`}
                     >
                         Evidencia bancaria
-                    </a>
+                    </a>}
                 </>
             ) : null}
             {p.review_note ? <p>{p.review_note}</p> : null}
-            {p.status === 'under_review' ? (
+            {p.status === 'under_review' || p.reconciliation_status === 'disputed' ? (
                 <>
                     <form
                         className="mt-4 grid gap-4"
@@ -185,7 +193,7 @@ function Review({
                             Confirmar ingreso y conceder acceso
                         </button>
                     </form>
-                    <form
+                    {p.validation_status !== 'approved' && <form
                         className="mt-6 grid gap-3"
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -216,7 +224,7 @@ function Review({
                                 {e}
                             </p>
                         ))}
-                    </form>
+                    </form>}
                 </>
             ) : null}
         </section>

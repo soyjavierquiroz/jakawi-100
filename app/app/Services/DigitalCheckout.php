@@ -140,9 +140,9 @@ class DigitalCheckout
             }
             abort_if($order->payments()->where('status', 'under_review')->exists(), 422, 'Ya hay un comprobante en revisión.');
             $file = app(DigitalFiles::class)->store($receipt, 'receipts');
-            $payment = $order->payments()->create(['receipt_path' => $file['path'], 'receipt_sha256' => $file['sha256'], 'status' => 'under_review', 'reported_bank_reference' => $reported['reported_bank_reference'] ?? null, 'reported_paid_at' => $reported['reported_paid_at'] ?? null]);
+            $payment = $order->payments()->create(['receipt_path' => $file['path'], 'receipt_sha256' => $file['sha256'], 'status' => 'under_review', 'reported_bank_reference' => $reported['reported_bank_reference'] ?? null, 'reported_paid_at' => $reported['reported_paid_at'] ?? null, 'receipt_mime' => $receipt->getMimeType(), 'validation_status' => 'queued', 'validation_version' => (string) Str::uuid()]);
             $this->audit($user, 'digital_payment_reported', $order, ['payment_id' => $payment->id]);
-            DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyReceipt($order));
+            \App\Jobs\ValidateDigitalReceipt::dispatch($payment->id, $payment->validation_version);
 
             return $payment;
         });
@@ -156,32 +156,41 @@ class DigitalCheckout
             $order = DigitalOrder::lockForUpdate()->findOrFail($payment->digital_order_id);
             $payment = DigitalPayment::lockForUpdate()->findOrFail($payment->id);
             $reference = mb_strtoupper(trim($evidence['bank_reference'] ?? ''));
-            if ($payment->status === 'confirmed') {
+            if ($payment->status === 'confirmed' && $payment->reconciliation_status !== 'disputed') {
                 abort_unless($reference === $payment->bank_reference, 409, 'Ya confirmado con otra referencia bancaria.');
 
-                return $order;
+                if ($payment->reconciliation_status !== 'disputed') return $order;
             }
-            abort_unless($order->status === 'pending' && $payment->status === 'under_review', 422, 'Pago no disponible para confirmar.');
+            $restoring = $payment->reconciliation_status === 'disputed';
+            abort_unless(in_array($order->status, ['pending','confirmed'], true) && ($payment->status === 'under_review' || $restoring), 422, 'Pago no disponible para confirmar.');
             abort_unless(($evidence['bank_verified'] ?? false) && $reference !== '' && ! empty($evidence['bank_date']) && ! empty($evidence['statement']) && ($evidence['account_key'] ?? null) === $order->collection_snapshot['account_key'], 422, 'Verifica el abono real y adjunta evidencia bancaria.');
             abort_unless(($evidence['currency'] ?? null) === $order->currency && self::cents((string) ($evidence['received_amount'] ?? '0')) === self::cents($order->amount), 422, 'Importe o moneda no coinciden con el pedido.');
             abort_if(($evidence['bank_date'] ?? '') < $order->created_at->timezone('America/La_Paz')->toDateString(), 422, 'El ingreso precede al pedido.');
+            if (isset($evidence['movement_id'])) {
+                DB::statement('LOCK TABLE membership_bank_payments, membership_bank_movements IN SHARE ROW EXCLUSIVE MODE');
+                abort_if(\App\Models\MembershipBankPayment::where('bank_movement_id',$evidence['movement_id'])->exists() || DigitalPayment::where('bank_movement_id',$evidence['movement_id'])->where('id','<>',$payment->id)->exists(),422,'Movimiento ya aplicado.');
+            }
             app(BankPaymentReference::class)->forDigital($order->collection_snapshot, $reference);
-            abort_if(DigitalPayment::where('bank_account_key', $order->collection_snapshot['account_key'])->where('bank_reference', $reference)->exists(), 422, 'Ingreso bancario ya utilizado.');
-            $file = app(DigitalFiles::class)->store($evidence['statement'], 'statements');
-            $payment->update(['status' => 'confirmed', 'bank_account_key' => $order->collection_snapshot['account_key'], 'bank_reference' => $reference, 'bank_date' => $evidence['bank_date'], 'received_amount' => $order->amount, 'currency' => $order->currency, 'statement_path' => $file['path'], 'statement_sha256' => $file['sha256'], 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
+            abort_if(DigitalPayment::where('bank_account_key', $order->collection_snapshot['account_key'])->where('bank_reference', $reference)->where('id', '<>', $payment->id)->exists(), 422, 'Ingreso bancario ya utilizado.');
+            $file = isset($evidence['import']) ? ['path'=>$evidence['import']->path, 'sha256'=>$evidence['import']->sha256] : app(DigitalFiles::class)->store($evidence['statement'], 'statements');
+            $payment->update(['status' => 'confirmed', 'validation_status'=>$payment->validation_status === 'approved' ? 'approved' : ($payment->validation_status ? 'manual' : null), 'bank_account_key' => $order->collection_snapshot['account_key'], 'bank_reference' => $reference, 'bank_date' => $evidence['bank_date'], 'received_amount' => $order->amount, 'currency' => $order->currency, 'statement_path' => $file['path'], 'statement_sha256' => $file['sha256'], 'reviewed_by' => $admin->id, 'reviewed_at' => now(), 'statement_disk'=>isset($evidence['import']) ? 'membership-private' : 'digital-private', 'bank_movement_id'=>$evidence['movement_id'] ?? null, 'reconciliation_status'=>'reconciled', 'reconciliation_reviewed_at'=>now(), 'reconciliation_evidence'=>$evidence['reconciliation_evidence'] ?? ['manual_bank_verified'=>true,'statement_sha256'=>$file['sha256']]]);
             $order->update(['status' => 'confirmed', 'confirmed_at' => now()]);
             $this->audit($admin, 'digital_payment_confirmed', $order, ['payment_id' => $payment->id, 'bank_reference' => $reference, 'statement_sha256' => $file['sha256']]);
             app(DigitalMeasurement::class)->record('digital_purchase_confirmed', $order, $order);
-            if ($order->user_id !== null) $this->grantPaidOrder($order, $admin);
+            if ($restoring) {
+                $order->access()->where('status','suspended')->update(['status'=>'active','revoked_at'=>null]);
+                DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyEvent($order, 'restored', 'restored:'.$payment->id.':'.$payment->reconciliation_reviewed_at->timestamp));
+            }
+            if ($order->user_id !== null) $this->grantPaidOrder($order->refresh(), $admin);
             else DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->sendConfirmation($order));
 
             return $order->refresh();
         });
     }
 
-    public function grantPaidOrder(DigitalOrder $order, User $actor): void
+    public function grantPaidOrder(DigitalOrder $order, ?User $actor = null): void
     {
-        abort_unless($order->status === 'confirmed' && $order->user_id !== null && ($actor->is_admin || $actor->id === $order->user_id), 403);
+        abort_unless($order->accessAuthorized() && $order->user_id !== null && ($actor === null || $actor->is_admin || $actor->id === $order->user_id), 403);
         $grant = DigitalAccessGrant::firstOrCreate(['digital_order_id' => $order->id], ['user_id' => $order->user_id, 'digital_product_id' => $order->digital_product_id, 'status' => 'active', 'delivery_status' => 'pending', 'granted_at' => now()]);
         $this->fulfill($grant, $actor);
     }
@@ -192,12 +201,12 @@ class DigitalCheckout
         $this->fulfill($grant, $admin);
     }
 
-    private function fulfill(DigitalAccessGrant $grant, User $admin): void
+    private function fulfill(DigitalAccessGrant $grant, ?User $admin): void
     {
         $this->transaction(function () use ($grant, $admin) {
             $order = DigitalOrder::lockForUpdate()->findOrFail($grant->digital_order_id);
             $grant = DigitalAccessGrant::lockForUpdate()->findOrFail($grant->id);
-            abort_unless($order->status === 'confirmed' && $grant->status === 'active', 422);
+            abort_unless($order->accessAuthorized() && $grant->status === 'active', 422);
             if ($grant->delivery_status === 'ready') {
                 return;
             }
@@ -227,8 +236,8 @@ class DigitalCheckout
             if ($payment->status === 'rejected') {
                 return;
             }
-            abort_unless($order->status === 'pending' && $payment->status === 'under_review' && trim($reason) !== '', 422);
-            $payment->update(['status' => 'rejected', 'review_note' => $reason, 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
+            abort_unless($order->status === 'pending' && $payment->status === 'under_review' && $payment->validation_status !== 'approved' && trim($reason) !== '', 422, 'Un acceso aprobado requiere la revisión de conciliación con evidencia bancaria.');
+            $payment->update(['status' => 'rejected', 'validation_status'=>$payment->validation_status ? 'rejected' : null, 'validation_claimed_at'=>null, 'review_note' => $reason, 'reviewed_by' => $admin->id, 'reviewed_at' => now()]);
             $this->audit($admin, 'digital_payment_rejected', $order, ['payment_id' => $payment->id, 'reason' => $reason]);
         });
     }

@@ -13,18 +13,25 @@ class DigitalOrder extends Model
     protected static function booted(): void
     {
         static::updating(function (self $order): void {
-            $mutable = ['status', 'confirmed_at', 'refunded_at', 'updated_at'];
+            $mutable = ['status', 'confirmed_at', 'refunded_at', 'updated_at', 'notification_log'];
             if (array_diff(array_keys($order->getDirty()), $mutable)) {
                 throw new \DomainException('El precio, producto, comprador y condiciones aceptados son inmutables.');
             }
         });
     }
 
-    protected $hidden = ['file_path', 'file_sha256', 'collection_snapshot', 'checkout_key', 'buyer_email', 'buyer_name'];
+    protected $hidden = ['file_path', 'file_sha256', 'collection_snapshot', 'checkout_key', 'buyer_email', 'buyer_name', 'notification_log'];
 
     protected function casts(): array
     {
-        return ['collection_snapshot' => 'array', 'member_at_purchase' => 'boolean', 'amount' => 'decimal:2', 'public_price' => 'decimal:2', 'expires_at' => 'datetime', 'confirmed_at' => 'datetime', 'refunded_at' => 'datetime', 'buyer_verified_at' => 'datetime'];
+        return ['collection_snapshot' => 'array', 'member_at_purchase' => 'boolean', 'amount' => 'decimal:2', 'public_price' => 'decimal:2', 'expires_at' => 'datetime', 'confirmed_at' => 'datetime', 'refunded_at' => 'datetime', 'buyer_verified_at' => 'datetime', 'notification_log' => 'array'];
+    }
+
+    public function accessAuthorized(): bool
+    {
+        if ($this->status === 'confirmed') return ! $this->payments()->where('reconciliation_status', 'disputed')->exists();
+        return $this->status === 'pending' && $this->payments()->where('validation_status', 'approved')
+            ->where('reconciliation_status', 'pending')->exists();
     }
 
     public function hasEmailBeneficiary(): bool

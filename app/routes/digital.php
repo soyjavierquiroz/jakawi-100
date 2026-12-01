@@ -49,6 +49,8 @@ Route::middleware('web')->group(function () {
         Route::post('/pedidos/{order:reference}/incidencia', [AdminDigitalSalesController::class, 'incident'])->name('admin.digital.incident');
         Route::get('/pagos/{payment}/{kind}', [AdminDigitalSalesController::class, 'file'])->whereIn('kind', ['receipt', 'statement'])->name('admin.digital.file');
         Route::post('/pagos/{payment}/confirmar', [AdminDigitalSalesController::class, 'confirm'])->name('admin.digital.confirm');
+        Route::post('/pagos/{payment}/discrepancia', [AdminDigitalSalesController::class, 'dispute']);
+        Route::post('/pagos/{payment}/reintentar-ia', [AdminDigitalSalesController::class, 'retryValidation']);
         Route::post('/pagos/{payment}/rechazar', [AdminDigitalSalesController::class, 'reject'])->name('admin.digital.reject');
         Route::post('/accesos/{access}/reintentar', [AdminDigitalSalesController::class, 'retry'])->name('admin.digital.retry');
     });
