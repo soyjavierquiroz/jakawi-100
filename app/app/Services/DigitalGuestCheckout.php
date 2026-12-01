@@ -21,7 +21,10 @@ class DigitalGuestCheckout
     public function checkoutKey(Request $request, int $productId): string
     {
         $key = 'digital.checkout.'.$productId;
-        if (! $request->session()->has($key)) $request->session()->put($key, Str::random(64));
+        if (! $request->session()->has($key)) {
+            // Two requests may load the same session before either has saved it.
+            $request->session()->put($key, hash_hmac('sha256', 'digital-checkout-v1|'.$request->session()->getId().'|'.$productId, config('app.key')));
+        }
         return hash('sha256', $request->session()->get($key));
     }
 

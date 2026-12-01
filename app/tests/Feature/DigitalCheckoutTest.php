@@ -544,6 +544,8 @@ class DigitalCheckoutTest extends TestCase
         app(DigitalCheckout::class)->confirm($o->payments()->sole(),$this->admin,$e);
         $this->assertSame('confirmed',$o->fresh()->status);
         $this->assertDatabaseCount('digital_access_grants',0);
+        $this->post('/productos-digitales/gluteo-perfecto/comprar',['name'=>'Invitado QA','email'=>'guest@qa.invalid'])->assertRedirect($base);
+        $this->assertDatabaseCount('digital_orders',1);
         $this->verifyGuest($o);
         $this->post($base.'/verificar')->assertForbidden(); // one-use inbox proof
         $users=User::count();
@@ -673,5 +675,22 @@ class DigitalCheckoutTest extends TestCase
         $this->assertSame('49.00',$o->fresh()->amount);
         $this->assertDatabaseCount('digital_orders',1);
         $this->withSession(['digital.verified.'.$o->id=>['email'=>'other@qa.invalid','until'=>now()->addMinute()->timestamp]])->post($base.'/cuenta')->assertForbidden();
+    }
+
+    public function test_concurrent_guest_requests_with_unsaved_session_data_reuse_one_order(): void
+    {
+        $guests=app(\App\Services\DigitalGuestCheckout::class);$checkout=app(DigitalCheckout::class);
+        $orders=[];
+        // Separate request/session objects model two clicks that read the same original cookie
+        // before either response saves its checkout data.
+        for($i=0;$i<2;$i++) {
+            $request=\Illuminate\Http\Request::create('/productos-digitales/gluteo-perfecto/comprar','POST');
+            $session=new \Illuminate\Session\Store('guest-race',new \Illuminate\Session\ArraySessionHandler(120));
+            $session->setId(str_repeat('a',40));$session->start();$request->setLaravelSession($session);
+            $orders[]=$checkout->start(null,$this->product,['name'=>'Guest race','email'=>'race@qa.invalid'],$guests->checkoutKey($request,$this->product->id));
+        }
+        $this->assertSame($orders[0]->id,$orders[1]->id);
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->assertDatabaseCount('digital_access_grants',0);
     }
 }

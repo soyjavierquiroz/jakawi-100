@@ -48,12 +48,16 @@ class DigitalCheckout
             $product = DigitalProduct::published()->lockForUpdate()->findOrFail($product->id);
             app(DigitalCatalog::class)->assertInternal($product);
             \App\Models\AppSetting::where('key', DigitalCollection::KEY)->lockForUpdate()->first();
-            $existing = DigitalOrder::where('digital_product_id', $product->id)->where('status', 'pending')
+            $existing = DigitalOrder::where('digital_product_id', $product->id)
+                ->where(function ($q) use ($checkoutKey) {
+                    $q->where('status', 'pending');
+                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->where('status', 'confirmed')->whereNull('user_id')->where('checkout_key', $checkoutKey));
+                })
                 ->where(function ($q) use ($user, $checkoutKey) {
                     if ($user) $q->where('user_id', $user->id);
                     if ($checkoutKey) $q->orWhere(fn ($q) => $q->whereNull('user_id')->where('checkout_key', $checkoutKey));
                 })->lockForUpdate()->first();
-            if ($existing && ((! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
+            if ($existing && ($existing->status === 'confirmed' || (! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
                 return $existing;
             }
             if ($existing) {

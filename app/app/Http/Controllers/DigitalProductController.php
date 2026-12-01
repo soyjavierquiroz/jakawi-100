@@ -37,6 +37,7 @@ class DigitalProductController extends Controller
             ->value('amount') : null;
 
         $purchasing = $request->routeIs('digital.buy');
+        if ($purchasing) app(\App\Services\DigitalGuestCheckout::class)->checkoutKey($request, $product->id);
         if ($purchasing && ! $request->user()) {
             // Fixed same-origin destination; no order or payment is created by this GET.
             $request->session()->put('url.intended', route('digital.buy', $product));
