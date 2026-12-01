@@ -1,7 +1,7 @@
 import { useDigitalGiftAction, type GiftAction } from '@/components/digital-gift-action';
 import { digitalMoney, type DigitalProductData } from '@/components/digital-card';
 import { JakawiImage } from '@/components/jakawi-image';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { digitalPurchaseClass } from '@/components/digital-purchase-style';
 import { DigitalProductGallery } from '@/components/digital-product-gallery';
 
@@ -23,12 +23,11 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
     const publicCents = Math.round(Number(p.public_price) * 100);
     const saving = p.member_saving;
     const hasDiscount = !!saving;
-    const authorizedPrice = pendingOrderPrice ?? (memberActive && p.member_price ? p.member_price : p.public_price);
     const canBuy = !preview && !p.coming_soon && canCollect && publicCents > 0;
     const hosted = p.delivery_type === 'hosted_app';
     const buyClass = digitalPurchaseClass;
-    const buyLabel = `${pendingOrderPrice ? 'CONTINUAR PEDIDO ·' : 'COMPRAR AHORA ·'} ${digitalMoney(authorizedPrice, p.currency)}`;
-    const buy = authenticated ? <button type="button" onClick={() => router.post(`/productos-digitales/${p.slug}/comprar`)} className={buyClass}>{buyLabel}</button> : <Link href={`/productos-digitales/${p.slug}/comprar`} className={buyClass}>{buyLabel}</Link>;
+    const buyLabel = 'COMPRAR AHORA';
+    const buy = <Link href={`/productos-digitales/${p.slug}/comprar`} className={buyClass}>{buyLabel}</Link>;
     const fullDescription = editorialText(p.description).trim();
     const commercial = editorialText(p.commercial_content).trim();
     // Saved fields remain independent; an identical legacy value is rendered only once.
@@ -59,10 +58,10 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
                     {!preview && giftAction?.kind === 'welcome' && <div className="mt-5"><h2 className="font-bold">Tu membresía incluye este regalo</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">Puedes activar este producto sin costo adicional y guardarlo en tu biblioteca digital.</p></div>}
                     <div className="mt-5 flex flex-col items-start gap-3">
                         {!preview && giftAction?.kind ? <button type="button" onClick={gift.click} className={buyClass}>{gift.label}</button> : canBuy ? buy : null}
-                        {preview && <button type="button" disabled className={buyClass}>{buyLabel} · Vista previa</button>}
+                        {preview && <button type="button" disabled className={buyClass}>{buyLabel}</button>}
                     </div>
                     {!preview && giftAction?.kind === 'welcome' && canBuy && <div className="mt-4">
-                        <button type="button" onClick={() => router.post(`/productos-digitales/${p.slug}/comprar`)} className="min-h-12 rounded-xl border border-border px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">{buyLabel}</button>
+                        <Link href={`/productos-digitales/${p.slug}/comprar`} className="inline-flex min-h-12 items-center rounded-xl border border-border px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">{buyLabel}</Link>
                         <p className="mt-2 text-sm text-muted-foreground">Comprar conserva tu regalo pendiente para otro producto.</p>
                     </div>}
                     {Object.values(errors ?? {}).map((error, index) => <p key={index} role="alert" className="mt-3 text-destructive">{String(error)}</p>)}

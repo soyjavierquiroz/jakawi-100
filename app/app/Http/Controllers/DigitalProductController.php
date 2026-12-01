@@ -44,6 +44,6 @@ class DigitalProductController extends Controller
             $request->session()->put('digital.auth_return', '/productos-digitales/'.$product->slug.'/comprar');
         }
 
-        return Inertia::render($purchasing ? 'digital/purchase' : 'digital/show', ['buyerName' => $request->user()?->name, 'pendingOrderPrice' => $pendingOrderPrice, 'giftAction' => app(\App\Services\DigitalGifts::class)->context($request, $product), 'product' => $catalog->present($product, imagePreset: 'digital_artwork'), 'canCollect' => app(\App\Services\DigitalSaleAvailability::class)->canSell($product), 'authenticated' => $request->user() !== null, 'memberActive' => $request->user()?->hasActiveMembership() ?? false]);
+        return Inertia::render($purchasing ? 'digital/purchase' : 'digital/show', ['guestMode' => ! $request->user() && $request->boolean('invitado'), 'buyerName' => $request->user()?->name, 'pendingOrderPrice' => $pendingOrderPrice, 'giftAction' => app(\App\Services\DigitalGifts::class)->context($request, $product), 'product' => $catalog->present($product, imagePreset: 'digital_artwork'), 'canCollect' => app(\App\Services\DigitalSaleAvailability::class)->canSell($product), 'authenticated' => $request->user() !== null, 'memberActive' => $request->user()?->hasActiveMembership() ?? false]);
     }
 }

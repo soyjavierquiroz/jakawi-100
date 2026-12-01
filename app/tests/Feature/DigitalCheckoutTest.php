@@ -693,4 +693,46 @@ class DigitalCheckoutTest extends TestCase
         $this->assertDatabaseCount('digital_orders',1);
         $this->assertDatabaseCount('digital_access_grants',0);
     }
+
+    public function test_buy_intent_guest_choice_and_guest_confirmation_are_read_only_until_order_submission(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $users=User::count();$product=$this->product->fresh()->getAttributes();$url='/productos-digitales/gluteo-perfecto/comprar';
+        $this->get('/productos-digitales/gluteo-perfecto')->assertOk();
+        $this->get($url)->assertInertia(fn ($p) => $p->component('digital/purchase')->where('authenticated',false)->where('guestMode',false)->where('product.public_price','20.00')->where('product.member_price','12.50')->missing('order'));
+        $this->get($url.'?invitado=1')->assertInertia(fn ($p) => $p->component('digital/purchase')->where('guestMode',true)->where('product.member_saving.amount','7.50')->missing('order'));
+        $this->get($url.'?invitado=1')->assertOk();
+        foreach(['digital_orders','digital_payments','digital_order_links','digital_access_grants'] as $table) $this->assertDatabaseCount($table,0);
+        \Illuminate\Support\Facades\Notification::assertNothingSent();
+        $this->post($url,['name'=>'Invitado'])->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('digital_orders',0);
+        $this->post($url,['name'=>'Invitado','email'=>$this->buyer->email])->assertRedirect()->assertSessionHasNoErrors();
+        $order=DigitalOrder::sole();$base='/mi-jakawi/productos-digitales/pedidos/'.$order->reference;
+        $this->assertNull($order->user_id);$this->assertSame('20.00',$order->amount);$this->assertSame('public',$order->collection_snapshot['qr_tier']);
+        $this->assertSame($users,User::count());$this->assertSame($product,$this->product->fresh()->getAttributes());
+        $this->get($base.'/qr')->assertOk();
+        $this->post($url,['name'=>'Invitado','email'=>$this->buyer->email])->assertRedirect($base);
+        $this->get($base)->assertInertia(fn ($p) => $p->where('order.amount','20.00')->where('order.access',null));
+        $this->assertDatabaseCount('digital_orders',1);
+    }
+
+    public function test_authenticated_member_confirms_dynamic_price_then_generates_order_with_correct_qr(): void
+    {
+        Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','type'=>'standard','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
+        $this->actingAs($this->buyer)->get('/productos-digitales/gluteo-perfecto')->assertOk();
+        $this->get('/productos-digitales/gluteo-perfecto/comprar')->assertInertia(fn ($p) => $p->component('digital/purchase')->where('authenticated',true)->where('memberActive',true)->where('guestMode',false)->where('buyerName',$this->buyer->name)->where('product.member_price','12.50'));
+        $this->assertDatabaseCount('digital_orders',0);
+        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertRedirect()->assertSessionHasNoErrors();
+        $order=DigitalOrder::sole();$this->assertSame('12.50',$order->amount);$this->assertSame('member',$order->collection_snapshot['qr_tier']);
+        $this->get('/mi-jakawi/productos-digitales/pedidos/'.$order->reference.'/qr')->assertOk()->assertStreamedContent(Storage::disk('digital-private')->get($order->collection_snapshot['qr_path']));
+        $this->assertDatabaseCount('digital_access_grants',0);
+    }
+
+    public function test_authenticated_free_account_goes_straight_to_public_confirmation_even_with_guest_query(): void
+    {
+        $this->actingAs($this->buyer)->get('/productos-digitales/gluteo-perfecto/comprar?invitado=1')->assertInertia(fn ($p) => $p->component('digital/purchase')->where('authenticated',true)->where('memberActive',false)->where('guestMode',false)->where('buyerName',$this->buyer->name)->where('product.public_price','20.00'));
+        $this->assertDatabaseCount('digital_orders',0);
+        $this->post('/productos-digitales/gluteo-perfecto/comprar')->assertRedirect();
+        $order=DigitalOrder::sole();$this->assertSame('20.00',$order->amount);$this->assertFalse($order->member_at_purchase);$this->assertSame($this->buyer->id,$order->user_id);
+    }
 }

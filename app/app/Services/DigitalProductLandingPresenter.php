@@ -33,7 +33,7 @@ class DigitalProductLandingPresenter
             'preview' => $preview, 'noindex' => $preview,
             'authenticated' => $request->user() !== null, 'canBuy' => (bool) $canBuy,
             'memberActive' => $request->user()?->hasActiveMembership() ?? false,
-            'checkoutUrl' => route('digital.orders.start', $product, false),
+            'checkoutUrl' => route('digital.buy', $product, false),
             'notice' => $giftAction['kind'] ? ($giftAction['kind'] === 'owned' ? 'Este producto ya está en tu biblioteca digital.' : 'Confirma tu regalo para guardarlo en Mis productos digitales.') : ($comingSoon ? 'Disponible próximamente. Presentación editorial en revisión; las compras y la entrega todavía no están habilitadas.' : ($preview ? 'Vista previa editorial. Las compras están desactivadas.' : ($canBuy ? ($product->delivery_type === 'hosted_app' ? 'Pago por QR de JAKAWI Digital, con verificación bancaria. Abre la aplicación desde tu biblioteca después de confirmar el pago.' : 'Pago por QR de JAKAWI Digital, con verificación bancaria. Descarga privada después de confirmar el pago.') : 'La compra todavía no está disponible.'))),
         ];
     }

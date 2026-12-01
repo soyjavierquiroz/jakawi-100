@@ -75,7 +75,7 @@ class DigitalOrderController extends Controller
             abort_if($data['reported_paid_at']->isFuture(), 422, 'La fecha del pago no puede ser futura.');
         }
         $checkout->report($order, $request->user(), $request->file('receipt'), $data);
-        return back()->with('success', 'Recibimos tu comprobante. Estamos verificando el pago.');
+        return back()->with('success', 'Recibimos tu comprobante. Estamos verificando tu pago.');
     }
 
     public function recover(Request $request, DigitalOrder $order, string $token, DigitalGuestCheckout $guests)
