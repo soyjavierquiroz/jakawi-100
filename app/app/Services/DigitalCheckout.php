@@ -40,41 +40,64 @@ class DigitalCheckout
         AuditLog::create(['actor_user_id' => $actor?->id, 'action' => $action, 'subject_type' => DigitalOrder::class, 'subject_id' => $order->id, 'metadata' => $metadata]);
     }
 
+    public function beneficiaryForEmail(string $email, bool $lock = false): ?User
+    {
+        $query = User::whereRaw('lower(email) = ?', [mb_strtolower(trim($email))]);
+        $users = ($lock ? $query->lockForUpdate() : $query)->limit(2)->get();
+        // Ambiguous legacy addresses cannot designate a beneficiary.
+        return $users->count() === 1 && $users->first()->hasActiveMembership() ? $users->first() : null;
+    }
+
     public function start(?User $user, DigitalProduct $product, array $guest = [], ?string $checkoutKey = null): DigitalOrder
     {
         return $this->transaction(function () use ($user, $product, $guest, $checkoutKey) {
+            $actor = $user;
+            $byEmail = ! $actor && filled($guest['email'] ?? null);
+            if ($byEmail) $user = $this->beneficiaryForEmail($guest['email'], true);
+            $byEmail = $byEmail && $user !== null;
             $user = $user ? User::lockForUpdate()->findOrFail($user->id) : null;
-            abort_unless($user || (filled($guest['name'] ?? null) && filled($guest['email'] ?? null) && $checkoutKey), 422);
+            abort_unless($actor || (filled($guest['email'] ?? null) && $checkoutKey), 422);
             $product = DigitalProduct::published()->lockForUpdate()->findOrFail($product->id);
+            $membership = $user?->activeMembership()->lockForUpdate()->first();
+            if ($byEmail && ! $membership) { $user = null; $byEmail = false; }
             app(DigitalCatalog::class)->assertInternal($product);
             \App\Models\AppSetting::where('key', DigitalCollection::KEY)->lockForUpdate()->first();
             $existing = DigitalOrder::where('digital_product_id', $product->id)
                 ->where(function ($q) use ($checkoutKey) {
                     $q->where('status', 'pending');
-                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->where('status', 'confirmed')->whereNull('user_id')->where('checkout_key', $checkoutKey));
+                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->where('status', 'confirmed')->where('checkout_key', $checkoutKey)->where(fn ($q) => $q->whereNull('user_id')->orWhere('collection_snapshot->beneficiary_by_email', true)));
                 })
-                ->where(function ($q) use ($user, $checkoutKey) {
-                    if ($user) $q->where('user_id', $user->id);
-                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->whereNull('user_id')->where('checkout_key', $checkoutKey));
+                ->where(function ($q) use ($actor, $checkoutKey) {
+                    if ($actor) $q->where('user_id', $actor->id);
+                    if ($checkoutKey) $q->orWhere(fn ($q) => $q->where('checkout_key', $checkoutKey)->where(fn ($q) => $q->whereNull('user_id')->orWhere('collection_snapshot->beneficiary_by_email', true)));
                 })->lockForUpdate()->first();
             if ($existing && ($existing->status === 'confirmed' || (! $existing->expires_at || $existing->expires_at->isFuture()) || $existing->payments()->where('status', 'under_review')->exists())) {
+                if (! $actor && $existing->buyer_email !== mb_strtolower(trim($guest['email']))) {
+                    throw ValidationException::withMessages(['email' => 'Tu orden emitida conserva su destinatario. Retómala antes de cambiar el correo.']);
+                }
                 return $existing;
             }
             if ($existing) {
                 $existing->update(['status' => 'expired']);
             }
+            if (! $user && ! filled($guest['name'] ?? null)) {
+                throw ValidationException::withMessages(['name' => 'Escribe tu nombre para continuar con el precio público.']);
+            }
+            if ($byEmail && DigitalOrder::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'pending')->exists()) {
+                throw ValidationException::withMessages(['email' => 'No pudimos generar otra orden para este correo. El titular puede revisar sus compras en Mi JAKAWI.']);
+            }
             $sale = app(DigitalSaleAvailability::class);
             if (! $sale->canSell($product)) {
                 throw ValidationException::withMessages(['product' => implode(' ', $sale->missing($product)) ?: 'El propietario todavía no ha autorizado la venta de este producto.']);
             }
-            abort_if($user && DigitalAccessGrant::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'active')->exists(), 422, 'Ya tienes este producto en tu biblioteca.');
+            abort_if($user && DigitalAccessGrant::where('user_id', $user->id)->where('digital_product_id', $product->id)->where('status', 'active')->exists(), 422, 'No se puede generar una nueva compra para esta cuenta.');
             abort_unless($product->public_price && ($product->delivery_type === 'hosted_app' ? app(HostedApps::class)->ready($product) : ($product->file_path && Storage::disk('digital-private')->exists($product->file_path))), 422, 'Producto pendiente de preparar.');
             \App\Models\AppSetting::where('key', app(DigitalProductQr::class)->key($product))->lockForUpdate()->first();
             abort_unless(app(DigitalProductQr::class)->missing($product) === [], 422, 'Completa ambos precios y QR del producto.');
-            $membership = $user?->activeMembership()->lockForUpdate()->first();
             $snapshot = app(DigitalProductQr::class)->snapshot($product, $membership !== null);
-            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user?->id, 'buyer_name' => $user?->name ?? trim($guest['name']), 'buyer_email' => $user?->email ?? mb_strtolower(trim($guest['email'])), 'checkout_key' => $user ? null : $checkoutKey, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => $snapshot, 'status' => 'pending', 'expires_at' => $snapshot['valid_until'] ?? null]);
-            $this->audit($user, 'digital_order_started', $order);
+            if ($byEmail) $snapshot['beneficiary_by_email'] = true;
+            $order = DigitalOrder::create(['reference' => (string) Str::uuid(), 'user_id' => $user?->id, 'buyer_name' => $user?->name ?? trim($guest['name']), 'buyer_email' => mb_strtolower(trim($user?->email ?? $guest['email'])), 'checkout_key' => $actor ? null : $checkoutKey, 'digital_product_id' => $product->id, 'partner_id' => $product->partner_id, 'product_name' => $product->name, 'product_slug' => $product->slug, 'public_price' => $product->public_price, 'amount' => $membership && $product->member_price !== null ? $product->member_price : $product->public_price, 'currency' => $product->currency, 'member_at_purchase' => $membership !== null, 'membership_id' => $membership?->id, 'file_path' => $product->file_path, 'file_sha256' => $product->file_sha256, 'access_terms' => $product->access_terms, 'support_information' => $product->support_information, 'collection_snapshot' => $snapshot, 'status' => 'pending', 'expires_at' => $snapshot['valid_until'] ?? null]);
+            $this->audit($actor, 'digital_order_started', $order);
             app(DigitalMeasurement::class)->record('digital_checkout_started', $order, $order);
             app(DigitalMeasurement::class)->record('digital_order_pending', $order, $order);
             if ($user) DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyOrder($order));
@@ -105,7 +128,7 @@ class DigitalCheckout
     {
         return $this->transaction(function () use ($order, $user, $receipt, $reported) {
             $order = DigitalOrder::lockForUpdate()->findOrFail($order->id);
-            abort_unless($order->user_id !== null ? $order->user_id === $user?->id : request()->session()->get('digital.orders.'.$order->id) === true, 403);
+            abort_unless($order->user_id === $user?->id && $user !== null || app(DigitalGuestCheckout::class)->canPay(request(), $order), 403);
             abort_unless($order->status === 'pending', 422, 'Pedido ya procesado.');
             // A buyer may have paid before a shared QR was retired. Bank review remains authoritative.
             $hash = hash_file('sha256', $receipt->getRealPath());

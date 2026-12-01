@@ -18,6 +18,7 @@ Route::middleware('web')->group(function () {
     Route::post('/compras-digitales/recuperar', [DigitalOrderController::class, 'requestRecovery'])->middleware('throttle:3,10,digital-recovery-email');
     Route::get('/compras-digitales/{order:reference}/recuperar/{token}', [DigitalOrderController::class, 'recover'])->middleware('throttle:20,1,digital-recovery')->name('digital.orders.recover');
     Route::middleware('throttle:30,1,digital-checkout')->group(function () {
+        Route::post('/productos-digitales/{product:slug}/cotizar', [DigitalOrderController::class, 'quote'])->middleware('throttle:10,1,digital-email-price')->name('digital.orders.quote');
         Route::post('/productos-digitales/{product:slug}/comprar', [DigitalOrderController::class, 'start'])->name('digital.orders.start');
         Route::get('/mi-jakawi/productos-digitales/pedidos/{order:reference}', [DigitalOrderController::class, 'show'])->name('digital.orders.show');
         Route::get('/mi-jakawi/productos-digitales/pedidos/{order:reference}/qr', [DigitalOrderController::class, 'qr'])->name('digital.orders.qr');

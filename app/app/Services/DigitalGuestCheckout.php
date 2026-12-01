@@ -30,10 +30,16 @@ class DigitalGuestCheckout
 
     public function authorize(Request $request, DigitalOrder $order): void
     {
-        // A guest capability never authorizes an order after it belongs to a user.
-        abort_unless($order->user_id !== null
-            ? $request->user()?->id === $order->user_id
-            : $request->session()->get('digital.orders.'.$order->id) === true, 404);
+        abort_unless(($order->user_id !== null && $request->user()?->id === $order->user_id)
+            || $this->canPay($request, $order), 404);
+    }
+
+    public function canPay(Request $request, DigitalOrder $order): bool
+    {
+        // Only a capability issued when creating this order permits payment management.
+        // An email lookup never provides this capability, account access or a digital grant.
+        return ($order->user_id === null || $order->hasEmailBeneficiary())
+            && $request->session()->get('digital.orders.'.$order->id) === true;
     }
 
     public function remember(Request $request, DigitalOrder $order): void
@@ -101,7 +107,10 @@ class DigitalGuestCheckout
         $link = DB::table('digital_order_links')->where('digital_order_id', $order->id)
             ->where('token_hash', hash('sha256', $token))->where('expires_at', '>', now())->first();
         abort_unless($link, 404);
-        if ($order->user_id !== null) return;
+        if ($order->user_id !== null) {
+            if ($order->hasEmailBeneficiary()) $this->remember($request, $order);
+            return;
+        }
         $this->remember($request, $order);
         // GET only opens the order. Scanners cannot consume the inbox proof or create a user.
         if ($link->purpose === 'verify' && $link->sent_at && ! $link->consumed_at) $request->session()->put('digital.verify.'.$order->id, $link->id);

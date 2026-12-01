@@ -17,10 +17,21 @@ use Inertia\Inertia;
 
 class DigitalOrderController extends Controller
 {
+    public function quote(Request $request, DigitalProduct $product, DigitalCheckout $checkout)
+    {
+        abort_unless(DigitalProduct::published()->whereKey($product->id)->exists(), 404);
+        $data = $request->validate(['email' => $request->user() ? 'exclude' : 'required|email:rfc|max:255']);
+        $user = $request->user() ?? $checkout->beneficiaryForEmail($data['email']);
+        $member = $user?->hasActiveMembership() ?? false;
+        return response()->json(['memberActive' => $member,
+            'amount' => $member && $product->member_price !== null ? $product->member_price : $product->public_price,
+            'currency' => $product->currency])->header('Cache-Control', 'private, no-store');
+    }
+
     public function start(Request $request, DigitalProduct $product, DigitalCheckout $checkout, DigitalGuestCheckout $guests)
     {
-        $data = $request->validate(['name' => $request->user() ? 'sometimes|string|max:255' : 'required|string|max:255',
-            'email' => $request->user() ? 'sometimes|email:rfc|max:255' : 'required|email:rfc|max:255',
+        $data = $request->validate(['name' => $request->user() ? 'exclude' : 'nullable|string|max:255',
+            'email' => $request->user() ? 'exclude' : 'required|email:rfc|max:255',
             'amount' => 'prohibited', 'price' => 'prohibited', 'currency' => 'prohibited', 'member_price' => 'prohibited',
             'member_at_purchase' => 'prohibited', 'membership_id' => 'prohibited', 'qr_tier' => 'prohibited', 'qr_path' => 'prohibited']);
         $order = $checkout->start($request->user(), $product, $data, $guests->checkoutKey($request, $product->id));
@@ -28,6 +39,7 @@ class DigitalOrderController extends Controller
             $guests->remember($request, $order);
             $guests->sendConfirmation($order);
         }
+        if ($order->hasEmailBeneficiary() && $order->checkout_key === $guests->checkoutKey($request, $product->id)) $guests->remember($request, $order);
         return redirect($guests->orderPath($order));
     }
 
@@ -35,18 +47,21 @@ class DigitalOrderController extends Controller
     {
         $guests->authorize($request, $order);
         $guest = $order->user_id === null;
+        $payer = $order->hasEmailBeneficiary() && $request->user()?->id !== $order->user_id;
         $product = $order->product;
         $verified = $guest && $guests->verified($request, $order);
         return Inertia::render('digital/order', [
-            'order' => $order->toArray() + ['short_reference'=>$guests->shortReference($order),
+            'order' => ($payer ? $order->only(['reference','product_name','product_slug','public_price','status','amount','currency','expires_at','member_at_purchase','access_terms','support_information']) : $order->toArray()) + ['short_reference'=>$guests->shortReference($order),
                 'cover_url' => app(\App\Services\MediaUrl::class)->url($product?->cover_path, 'hero'),
                 'collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency'])),
                 'payments' => $order->payments()->orderByDesc('id')->get(['id', 'status', 'review_note', 'created_at']),
-                'delivery_type' => $product?->delivery_type ?? 'pdf', 'access' => $order->access?->only(['id', 'status', 'delivery_status'])],
+                'delivery_type' => $product?->delivery_type ?? 'pdf', 'access' => $payer ? null : $order->access?->only(['id', 'status', 'delivery_status'])],
             'canCollect' => $order->status === 'pending' && (! $order->expires_at || $order->expires_at->isFuture()) && app(\App\Services\DigitalProductQr::class)->orderReady($order),
-            'canReplace' => $request->user()?->hasActiveMembership() && ! $order->member_at_purchase && $order->status === 'pending'
+            'canReplace' => ! $payer && $request->user()?->hasActiveMembership() && ! $order->member_at_purchase && $order->status === 'pending'
                 && ! $order->payments()->exists() && $product?->member_price && DigitalCheckout::cents($product->member_price) < DigitalCheckout::cents($order->amount),
             'memberPrice' => $product?->member_price,
+            'beneficiary' => $order->hasEmailBeneficiary() ? ['email' => $order->buyer_email, 'payer' => $payer,
+                'recovery_url' => $payer ? $guests->recoveryUrl($request, $order) : null] : null,
             'guest' => $guest ? ['name'=>$order->buyer_name, 'email'=>$order->buyer_email, 'recovery_url'=>$guests->recoveryUrl($request, $order),
                 'email_available'=>$guests->mailReady(),
                 'email_sent'=>DB::table('digital_order_links')->where('digital_order_id', $order->id)->where('purpose', 'verify')->whereNotNull('sent_at')->exists(),
@@ -82,7 +97,7 @@ class DigitalOrderController extends Controller
     {
         if (! $request->hasValidSignature()) return Inertia::render('digital/recover')->toResponse($request)->setStatusCode(403)->header('Cache-Control','private, no-store');
         $guests->recover($request, $order, $token);
-        if ($order->user_id && $request->user()?->id !== $order->user_id) {
+        if ($order->user_id && $request->user()?->id !== $order->user_id && ! $order->hasEmailBeneficiary()) {
             $request->session()->put('digital.auth_return', $guests->orderPath($order));
             return redirect('/login');
         }

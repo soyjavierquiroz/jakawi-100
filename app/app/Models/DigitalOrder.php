@@ -27,6 +27,11 @@ class DigitalOrder extends Model
         return ['collection_snapshot' => 'array', 'member_at_purchase' => 'boolean', 'amount' => 'decimal:2', 'public_price' => 'decimal:2', 'expires_at' => 'datetime', 'confirmed_at' => 'datetime', 'refunded_at' => 'datetime', 'buyer_verified_at' => 'datetime'];
     }
 
+    public function hasEmailBeneficiary(): bool
+    {
+        return $this->user_id !== null && ($this->collection_snapshot['beneficiary_by_email'] ?? false) === true;
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(DigitalPayment::class);
