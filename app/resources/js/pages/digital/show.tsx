@@ -27,7 +27,7 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
     const hosted = p.delivery_type === 'hosted_app';
     const buyClass = digitalPurchaseClass;
     const buyLabel = 'COMPRAR AHORA';
-    const buy = <Link href={`/productos-digitales/${p.slug}/comprar`} className={buyClass}>{buyLabel}</Link>;
+    const buy = <Link href={`/productos-digitales/${p.slug}/comprar`} className={buyClass + ' sm:w-full'}>{buyLabel}</Link>;
     const fullDescription = editorialText(p.description).trim();
     const commercial = editorialText(p.commercial_content).trim();
     // Saved fields remain independent; an identical legacy value is rendered only once.
@@ -35,37 +35,37 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
     return <>
         {gift.confirmation}
         <Head title={p.name}>{preview && <meta name="robots" content="noindex,nofollow" />}</Head>
-        <main className="mx-auto w-full max-w-6xl px-[var(--space-gutter)] pt-6 pb-24 font-discovery text-foreground sm:px-6 lg:px-8 lg:pt-10">
+        <main className="mx-auto w-full max-w-6xl px-[var(--space-gutter)] pt-3 pb-24 font-discovery text-foreground sm:px-6 lg:px-8 lg:pt-8">
             {preview && <p role="status" className="mb-5 rounded-xl border border-border bg-surface p-4">Vista previa de ficha · Compras desactivadas</p>}
-            <Link href="/productos-digitales" className="text-sm font-semibold text-brand underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">Productos digitales</Link>
-            <div className={`mt-6 grid min-w-0 gap-7 md:items-center md:gap-10 lg:gap-16 ${p.cover_url ? 'md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]' : ''}`}>
-                {p.cover_url && <div data-testid="product-cover" className="mx-auto flex aspect-[5/6] w-full max-w-[320px] items-center justify-center overflow-hidden rounded-[var(--radius-card)] border border-border/60 bg-surface-muted p-2 sm:max-w-[360px] md:aspect-[4/5] md:max-h-[520px] md:max-w-[416px]">
-                    <JakawiImage src={p.cover_url} srcset={p.cover_srcset} sizes="(min-width: 768px) 416px, (min-width: 400px) 360px, 90vw" alt={`Portada de ${p.name}`} loading="eager" priority className="h-full min-h-0 w-full rounded-xl object-contain" />
+            <Link href="/productos-digitales" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">Productos digitales</Link>
+            <div className={`mt-3 grid min-w-0 items-center gap-4 md:gap-x-10 md:gap-y-5 lg:gap-x-16 ${p.cover_url ? 'grid-cols-[96px_minmax(0,1fr)] md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]' : ''}`}>
+                {p.cover_url && <div data-testid="product-cover" className="flex h-32 w-24 items-center justify-center overflow-hidden rounded-2xl border border-border/60 bg-surface-muted p-1.5 md:row-span-3 md:h-[400px] md:w-full md:p-4 lg:h-[440px]">
+                    <JakawiImage src={p.cover_url} srcset={p.cover_srcset} sizes="(min-width: 768px) 416px, 96px" alt={`Portada de ${p.name}`} loading="eager" priority className="h-full min-h-0 w-full rounded-xl object-contain" />
                 </div>}
                 <section aria-labelledby="product-name" className="min-w-0">
                     <p className="discovery-eyebrow text-brand">PRODUCTO DIGITAL{p.coming_soon ? ' · PRÓXIMAMENTE' : ''}</p>
-                    <h1 id="product-name" className="mt-3 text-[1.875rem] leading-[1.08] font-extrabold tracking-[-0.04em] break-words sm:text-4xl lg:text-5xl">{p.name}</h1>
-                    {p.short_description?.trim() && <p className="mt-4 text-base leading-relaxed text-muted-foreground sm:text-lg">{p.short_description}</p>}
-                    <div data-testid="product-prices" className="mt-6 rounded-2xl border border-brand/15 bg-surface p-5 shadow-sm sm:p-6">
-                        {hasDiscount && <p className="text-xs font-bold tracking-[0.1em] text-brand">PRECIO ESPECIAL PARA MIEMBROS</p>}
-                        <p className="mt-2 text-5xl leading-none font-extrabold tracking-tight text-foreground sm:text-[3.5rem]">{digitalMoney(hasDiscount ? p.member_price : p.public_price, p.currency)}</p>
+                    <h1 id="product-name" className="mt-2 text-2xl leading-[1.12] font-extrabold tracking-[-0.04em] break-words sm:text-3xl lg:text-4xl">{p.name}</h1>
+                </section>
+                <section aria-label="Precio y compra" className={`min-w-0 ${p.cover_url ? 'col-span-2 md:col-span-1 md:col-start-2' : ''}`}>
+                    <div data-testid="product-prices" className="rounded-2xl border border-brand/15 bg-surface p-4 shadow-sm sm:p-5">
+                        <p className="text-xs font-bold tracking-[0.06em] text-brand">{hasDiscount ? 'PRECIO ESPECIAL PARA MIEMBROS' : 'PRECIO DEL PRODUCTO'}</p>
+                        <p className="mt-2 text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">{digitalMoney(hasDiscount ? p.member_price : p.public_price, p.currency)}</p>
                         {hasDiscount && <>
-                            <p className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-muted-foreground">Precio regular: <span className="text-[1.375rem] font-bold text-foreground">{memberActive ? <s className="decoration-foreground/40">{digitalMoney(p.public_price, p.currency)}</s> : digitalMoney(p.public_price, p.currency)}</span></p>
-                            <p className="mt-3 text-base leading-relaxed font-extrabold text-brand">Ahorras {digitalMoney(saving!.amount, p.currency)} ({saving!.percent}%)</p>
-                            {!memberActive && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Disfruta este precio con tu membresía activa.</p>}
+                            <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-muted-foreground">Precio regular: <span className="font-bold text-foreground">{memberActive ? <s className="decoration-foreground/40">{digitalMoney(p.public_price, p.currency)}</s> : digitalMoney(p.public_price, p.currency)}</span></p>
+                            <p className="mt-1 text-sm font-bold text-brand">Ahorras {digitalMoney(saving!.amount, p.currency)} ({saving!.percent}%) con membresía activa.</p>
                         </>}
+                        <div className="mt-4 flex flex-col items-start gap-3">
+                            {!preview && giftAction?.kind ? <button type="button" onClick={gift.click} className={buyClass + ' sm:w-full'}>{gift.label}</button> : canBuy ? buy : null}
+                            {preview && <button type="button" disabled className={buyClass}>{buyLabel}</button>}
+                        </div>
                     </div>
-                    {!preview && giftAction?.kind === 'welcome' && <div className="mt-5"><h2 className="font-bold">Tu membresía incluye este regalo</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">Puedes activar este producto sin costo adicional y guardarlo en tu biblioteca digital.</p></div>}
-                    <div className="mt-5 flex flex-col items-start gap-3">
-                        {!preview && giftAction?.kind ? <button type="button" onClick={gift.click} className={buyClass}>{gift.label}</button> : canBuy ? buy : null}
-                        {preview && <button type="button" disabled className={buyClass}>{buyLabel}</button>}
-                    </div>
+                    {!preview && giftAction?.kind === 'welcome' && <div className="mt-4"><h2 className="font-bold">Tu membresía incluye este regalo</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">Puedes activar este producto sin costo adicional y guardarlo en tu biblioteca digital.</p></div>}
                     {!preview && giftAction?.kind === 'welcome' && canBuy && <div className="mt-4">
                         <Link href={`/productos-digitales/${p.slug}/comprar`} className="inline-flex min-h-12 items-center rounded-xl border border-border px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">{buyLabel}</Link>
                         <p className="mt-2 text-sm text-muted-foreground">Comprar conserva tu regalo pendiente para otro producto.</p>
                     </div>}
                     {Object.values(errors ?? {}).map((error, index) => <p key={index} role="alert" className="mt-3 text-destructive">{String(error)}</p>)}
-                    <div className="mt-5 space-y-2 text-sm leading-relaxed text-muted-foreground">
+                    <div className="mt-3 space-y-2 text-sm leading-relaxed text-muted-foreground">
                         {p.coming_soon ? <p>Presentación editorial en revisión. Las compras y la entrega todavía no están habilitadas.</p> : <>
                             <p className="font-semibold text-foreground">Pago con QR. Activación tras verificar el pago.</p>
                             {pendingOrderPrice && !preview && <p>Tu pedido pendiente conserva el importe confirmado al crearlo.</p>}
@@ -75,6 +75,7 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
                         {!preview && giftAction?.kind && !['owned', 'welcome'].includes(giftAction.kind) && <p>Confirma tu regalo para guardarlo en Mis productos digitales.</p>}
                     </div>
                 </section>
+                {p.short_description?.trim() && <p className={`min-w-0 text-base leading-relaxed text-muted-foreground ${p.cover_url ? 'col-span-2 md:col-span-1 md:col-start-2' : ''}`}>{p.short_description}</p>}
             </div>
             {fullDescription && <section aria-labelledby="description-heading" className="mt-14 max-w-3xl sm:mt-20">
                 <h2 id="description-heading" className="text-2xl font-extrabold tracking-tight sm:text-3xl">Esto es lo que incluye</h2>

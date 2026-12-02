@@ -10,6 +10,7 @@ import ThemeToggle from '@/components/theme-toggle';
 export default function ConsumerLayout({ children }: { children: React.ReactNode }) {
     const { component, url, props } = usePage<{ communityBubble: CityCommunityData | null }>();
     const activeSection = personalSection(url);
+    const checkout = component === 'digital/purchase' || component === 'digital/order';
     if (component === 'redemptions/show') return <DeliveryLayout>{children}</DeliveryLayout>;
     return <div className="min-h-screen bg-background pb-[var(--pwa-install-clearance,0px)] text-foreground">
         <header className="sticky top-0 z-30 hidden border-b border-border/70 bg-background/90 backdrop-blur lg:block">
@@ -48,7 +49,7 @@ export default function ConsumerLayout({ children }: { children: React.ReactNode
             <ThemeToggle />
         </header>
         {children}
-        <MobileBottomNav />
-        <CommunityFloatingBubble key={`${url}-${props.communityBubble?.city_slug}`} community={props.communityBubble} />
+        {!checkout && <MobileBottomNav />}
+        {!checkout && <CommunityFloatingBubble key={`${url}-${props.communityBubble?.city_slug}`} community={props.communityBubble} />}
     </div>;
 }
