@@ -20,7 +20,7 @@ class EnsureContextualActionVerified
 
         $subject = $request->route('experience') ?? $request->route('unlock');
         if (! ($subject instanceof Experience) && ! ($subject instanceof Unlock)) {
-            return $request->expectsJson() ? abort(403, 'Your email address is not verified.') : redirect()->guest(route('verification.notice'));
+            return $request->expectsJson() ? abort(403, 'Confirma tu correo electrónico para continuar.') : redirect()->guest(route('verification.notice'));
         }
         $continuation = app(PublicJourneyContinuation::class);
         $intent = $continuation->get();
@@ -30,7 +30,7 @@ class EnsureContextualActionVerified
             $landingId = $intent['landing_presentation_id'] ?? null;
         }
         if ($landingId === null) {
-            return $request->expectsJson() ? abort(403, 'Your email address is not verified.') : redirect()->guest(route('verification.notice'));
+            return $request->expectsJson() ? abort(403, 'Confirma tu correo electrónico para continuar.') : redirect()->guest(route('verification.notice'));
         }
         $request->validate(['landing_presentation_id' => ['nullable', 'integer']]);
         $landing = $subject->landingPresentations()->whereKey($landingId)->where('status', 'PUBLISHED')->firstOrFail();

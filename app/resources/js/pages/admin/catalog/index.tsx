@@ -305,7 +305,7 @@ export default function Catalog({
                             <Badge status={item.status} />
                             {item.landingStatus && (
                                 <span className="w-full text-xs text-muted-foreground">
-                                    Landing:{' '}
+                                    Página de campaña:{' '}
                                     {labels[item.landingStatus] ??
                                         item.landingStatus}
                                 </span>
@@ -336,7 +336,7 @@ export default function Catalog({
                                     target="_blank"
                                     rel="noreferrer"
                                 >
-                                    Preview
+                                    Vista previa
                                     <span className="sr-only">
                                         {' '}
                                         (nueva pestaña)

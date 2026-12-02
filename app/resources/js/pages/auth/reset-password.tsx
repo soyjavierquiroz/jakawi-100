@@ -16,7 +16,7 @@ type Props = {
 export default function ResetPassword({ token, email, passwordRules }: Props) {
     return (
         <>
-            <Head title="Activa o recupera tu acceso" />
+            <Head title="Restablecer contraseña" />
 
             <Form
                 {...update.form()}
@@ -58,14 +58,14 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
 
                         <div className="grid gap-2">
                             <Label htmlFor="password_confirmation">
-                                Confirma tu contraseña
+                                Confirmar contraseña
                             </Label>
                             <PasswordInput
                                 id="password_confirmation"
                                 name="password_confirmation"
                                 autoComplete="new-password"
                                 className="mt-1 block w-full"
-                                placeholder="Confirma tu contraseña"
+                                placeholder="Confirmar contraseña"
                                 passwordrules={passwordRules}
                             />
                             <InputError
@@ -81,7 +81,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                             data-test="reset-password-button"
                         >
                             {processing && <Spinner />}
-                            Activa o recupera tu acceso
+                            Restablecer contraseña
                         </Button>
                     </div>
                 )}
@@ -91,6 +91,6 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
 }
 
 ResetPassword.layout = {
-    title: 'Activa o recupera tu acceso',
+    title: 'Restablecer contraseña',
     description: 'Elige tu contraseña para acceder a tu cuenta JAKAWI.',
 };

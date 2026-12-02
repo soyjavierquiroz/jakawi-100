@@ -26,8 +26,8 @@ const labels: Record<string, string> = {
     benefit_type: 'Tipo de beneficio', terms: 'Términos y condiciones', estimated_savings: 'Ahorro estimado',
     access_mode: 'Modo de acceso', redemption_limit_per_member: 'Límite de canjes por miembro',
     starts_at: 'Inicio de vigencia', ends_at: 'Fin de vigencia', status: 'Estado', featured: 'Destacado',
-    sort_order: 'Orden de presentación', published_at: 'Fecha de publicación', location_scope: 'Locations aplicables',
-    location_ids: 'Locations seleccionadas', image: 'Imagen', image_upload: 'Imagen', image_remove: 'Imagen',
+    sort_order: 'Orden de presentación', published_at: 'Fecha de publicación', location_scope: 'Sedes aplicables',
+    location_ids: 'Sedes seleccionadas', image: 'Imagen', image_upload: 'Imagen', image_remove: 'Imagen',
 };
 const helps: Record<string, string> = {
     short_description: 'Resumen que aparece en Explorer y otras tarjetas.',
@@ -104,7 +104,7 @@ export default function BenefitForm({ item, partners = [], locations = [] }: Pro
                 <div className="min-w-0 flex-1 space-y-2">
                     {item && <><div className="flex flex-wrap items-center gap-3"><p className="min-w-0 text-xl font-semibold break-words">{item.title}</p><StatusBadge status={item.status} /></div>
                         <p className="text-sm text-muted-foreground">Partner propietario: {partners.find(p => p.id === item.partner_id)?.name ?? 'Sin Partner'}</p>
-                        <Link href={`/admin/beneficios/${item.slug}/landings`} className={`${actionClass} mt-1`}>Marketing Landings</Link></>}
+                        <Link href={`/admin/beneficios/${item.slug}/landings`} className={`${actionClass} mt-1`}>Páginas de campaña</Link></>}
                 </div>{save}
             </div>
             <form id="benefit-editor" onSubmit={submit} className="space-y-6">
@@ -117,10 +117,10 @@ export default function BenefitForm({ item, partners = [], locations = [] }: Pro
                     <Section id="vigencia" title="D. Vigencia y ubicaciones" description="Las fechas conservan la zona horaria del backend. Deja los campos vacíos si no hay una fecha configurada.">
                         {['starts_at', 'ends_at'].map(field)}
                         <div className="grid min-w-0 gap-3 sm:col-span-2">
-                            <label htmlFor="location_scope" className="text-sm font-semibold">Locations aplicables</label>
-                            <select id="location_scope" className={inputClass} value={form.data.location_scope} aria-invalid={Boolean(form.errors.location_scope)} onChange={e => form.setData('location_scope', e.target.value)}><option value="all">Todas las Locations del Partner</option><option value="selected">Locations seleccionadas</option></select>{error('location_scope')}
+                            <label htmlFor="location_scope" className="text-sm font-semibold">Sedes aplicables</label>
+                            <select id="location_scope" className={inputClass} value={form.data.location_scope} aria-invalid={Boolean(form.errors.location_scope)} onChange={e => form.setData('location_scope', e.target.value)}><option value="all">Todas las Locations del Partner</option><option value="selected">Sedes seleccionadas</option></select>{error('location_scope')}
                             {form.data.location_scope === 'all' ? <p className="text-sm text-muted-foreground">Se aplica a todas las sedes del Partner, según las reglas existentes.</p> : <fieldset id="location_ids" tabIndex={-1} aria-invalid={Boolean(form.errors.location_ids)} aria-describedby={form.errors.location_ids ? 'location_ids-error' : undefined} className="min-w-0 space-y-3 rounded-lg border border-border p-3">
-                                <legend className="px-1 text-sm font-semibold">Locations seleccionadas ({selected.length})</legend>
+                                <legend className="px-1 text-sm font-semibold">Sedes seleccionadas ({selected.length})</legend>
                                 {locations.filter(location => availableLocations.includes(location) || selected.includes(location.id)).map(location => <label key={location.id} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="size-5 shrink-0 accent-brand" checked={selected.includes(location.id)} onChange={e => form.setData('location_ids', e.target.checked ? [...selected, location.id] : selected.filter(id => id !== location.id))} /><span className="min-w-0 break-words">{location.name}{String(location.partner_id) !== String(form.data.partner_id) && ' — pertenece a otro Partner; revisa la selección'}</span></label>)}
                                 {!availableLocations.length && <p className="text-sm text-muted-foreground">{form.data.partner_id ? 'Este Partner no tiene Locations disponibles.' : 'Selecciona un Partner para ver sus Locations.'}</p>}
                             </fieldset>}{error('location_ids')}

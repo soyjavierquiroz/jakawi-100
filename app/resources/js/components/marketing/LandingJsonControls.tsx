@@ -93,7 +93,7 @@ export function LandingJsonControls({
         <div className="col-span-full flex flex-wrap gap-3">
             {brief && (
                 <button type="button" className={button} onClick={copyBrief}>
-                    COPIAR BRIEF PARA IA
+                    COPIAR INSTRUCCIONES PARA IA
                 </button>
             )}
             <button
@@ -112,7 +112,7 @@ export function LandingJsonControls({
             </button>
             {brief && (
                 <p className="w-full text-sm text-muted-foreground">
-                    Copia el brief, genera el copy en tu GPT JAKAWI e importa el
+                    Copia las instrucciones, genera los textos en tu GPT JAKAWI e importa el
                     JSON resultante.
                 </p>
             )}

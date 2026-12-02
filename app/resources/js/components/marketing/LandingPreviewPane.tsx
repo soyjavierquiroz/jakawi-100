@@ -61,7 +61,7 @@ export function LandingPreviewPane({
         >
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="min-w-0 text-sm font-extrabold break-words">
-                    3 · PREVIEW
+                    3 · VISTA PREVIA
                     {preview && (
                         <span className="block text-xs font-normal text-muted-foreground">
                             {preview.name}
@@ -146,7 +146,7 @@ export function LandingPreviewPane({
                     </div>
                 ) : (
                     <p className="p-5 text-sm text-muted-foreground">
-                        Guarda la nueva landing para abrir su Preview.
+                        Guarda la nueva página para abrir su vista previa.
                     </p>
                 )}
             </div>

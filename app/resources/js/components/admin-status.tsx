@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 /** Presentation only: preserve the server's state and displayed label. */
 export function AdminStatus({ status, children }: { status: string; children?: React.ReactNode }) {
   const state = status.toLowerCase();
@@ -32,5 +33,5 @@ export function AdminStatus({ status, children }: { status: string; children?: R
           ].includes(state)
         ? "warning"
         : "neutral";
-  return <span className={`admin-status admin-status-${tone}`}>{children ?? status}</span>;
+  return <span className={`admin-status admin-status-${tone}`}>{children ?? displayLabel(status)}</span>;
 }

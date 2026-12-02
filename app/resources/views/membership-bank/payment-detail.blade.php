@@ -5,7 +5,7 @@
 <h1>Detalle de pago</h1>
 @php($gatewayPayments = \App\Models\GatewayPayment::where('membership_bank_payment_id',$p->id)->latest('id')->get())
 <section class="card"><h2>{{$p->payment_provider === 'cobrafacil' ? 'CobraFácil · QR dinámico' : 'QR manual'}}</h2>
-@foreach($gatewayPayments as $g)<p>Pedido: {{$g->order_key}} · paymentId: {{$g->payment_id ?? 'Pendiente'}}</p><p>Banco Económico · bankTransactionId: {{$g->bank_transaction_id ?? 'Sin referencia informada'}}</p><p>Bs {{$g->amount}} · {{$g->status}} · {{$g->paid_at?->timezone('America/La_Paz')->format('d/m/Y H:i')}}</p><p>Comisión informada: {{$g->commission ?? 'No informada'}} · Neto informado: {{$g->net_amount ?? 'No informado'}}</p>@if($g->error_code)<p>Revisión: {{$g->error_code}}</p>@endif @endforeach</section>
+@foreach($gatewayPayments as $g)<p>Pedido: {{$g->order_key}} · Identificador de pago: {{$g->payment_id ?? 'Pendiente'}}</p><p>Banco Económico · bankTransactionId: {{$g->bank_transaction_id ?? 'Sin referencia informada'}}</p><p>Bs {{number_format((float)$g->amount, 2, ',', '.')}} · {{__($g->status)}} · {{$g->paid_at?->timezone('America/La_Paz')->format('d/m/Y H:i')}}</p><p>Comisión informada: {{$g->commission ?? 'No informada'}} · Neto informado: {{$g->net_amount ?? 'No informado'}}</p>@if($g->error_code)<p>Revisión: {{$g->error_code}}</p>@endif @endforeach</section>
 <section class="card"><h2>{{$p->buyer_name ?? $p->user?->name ?? 'Comprador sin identificar'}}</h2>
 <p><strong>Bs {{number_format((float)$p->amount,2)}}</strong> · <span class="badge {{ $p->status === 'approved' ? 'admin-status-success' : 'admin-status-warning' }}">{{$statusLabels[$p->status]??$p->status}}</span></p>
 <p>{{$p->buyer_email ?? $p->user?->email}}</p><p>Compra {{$p->reference}}</p>

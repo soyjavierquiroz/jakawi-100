@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 import { Head, useForm, router } from '@inertiajs/react';
 import { digitalMoney } from '@/components/digital-card';
 import { digitalState } from '@/components/digital-state';
@@ -381,7 +382,7 @@ export default function Order({
                     Registrar incidencia
                 </button>
             </form>
-            <section className="my-5 rounded-xl border p-4"><h2 className="font-bold">{o.payment_provider === 'cobrafacil' ? 'CobraFácil · QR dinámico' : 'QR manual'}</h2>{gatewayPayments.map(g=><div key={g.id} className="mt-3 space-y-1 break-all"><p>paymentId: {g.payment_id ?? 'Generación pendiente'} · {g.status}</p><p>Banco Económico · Transacción: {g.bank_transaction_id ?? 'Sin referencia informada'}</p><p>Bruto: Bs {g.amount} · Comisión informada: {g.commission ?? 'No informada'} · Neto informado: {g.net_amount ?? 'No informado'}</p><p>Fecha de pago: {g.paid_at ?? 'Pendiente'}</p>{g.error_code && <p>Revisión: {g.error_code}</p>}</div>)}</section>
+            <section className="my-5 rounded-xl border p-4"><h2 className="font-bold">{o.payment_provider === 'cobrafacil' ? 'CobraFácil · QR dinámico' : 'QR manual'}</h2>{gatewayPayments.map(g=><div key={g.id} className="mt-3 space-y-1 break-all"><p>Identificador de pago: {g.payment_id ?? 'Generación pendiente'} · {displayLabel(g.status)}</p><p>Banco Económico · Transacción: {g.bank_transaction_id ?? 'Sin referencia informada'}</p><p>Bruto: Bs {g.amount} · Comisión informada: {g.commission ?? 'No informada'} · Neto informado: {g.net_amount ?? 'No informado'}</p><p>Fecha de pago: {g.paid_at ?? 'Pendiente'}</p>{g.error_code && <p>Revisión: {g.error_code}</p>}</div>)}</section>
             <section className="mt-8">
                 <h2 className="font-bold">Historial de auditoría</h2>
                 {audit.map((a) => (

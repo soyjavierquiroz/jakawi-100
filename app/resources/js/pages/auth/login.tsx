@@ -39,8 +39,8 @@ export default function Login({ status, canResetPassword, partnerPortal = false,
             {benefitJourney && !partnerPortal && <BenefitJourneyContext journey={benefitJourney} />}
             {/* @chisel-passkeys */}
             <PasskeyVerify
-                label="Ingresar con passkey"
-                loadingLabel="Verificando passkey..."
+                label="Iniciar sesión con llave de acceso"
+                loadingLabel="Verificando llave de acceso..."
                 separator="O CONTINUAR CON CORREO"
                 buttonClassName="h-12 rounded-[var(--radius-control)] border-border bg-surface font-discovery font-bold text-foreground shadow-none hover:bg-surface-muted"
                 separatorClassName="my-8"

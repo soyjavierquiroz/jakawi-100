@@ -105,7 +105,7 @@ export default function ProductForm({
             <p className="mb-5 text-muted-foreground">
                 {partner.name} · {form.data.delivery_type === 'hosted_app' ? 'APP alojada en JAKAWI.STORE' : 'PDF privado'} · administrado por JAKAWI
             </p>
-            {p && <nav aria-label="Edición y vistas previas" className="mb-6 flex flex-wrap gap-3"><Link className="min-h-11 rounded border border-border p-3 font-bold" href={`/admin/productos-digitales/${p.slug}/landings`}>Editar Landings</Link><a className="min-h-11 rounded border border-border p-3 font-bold" href={`/admin/productos-digitales/${p.slug}/preview`} target="_blank" rel="noreferrer">Preview de ficha</a></nav>}
+            {p && <nav aria-label="Edición y vistas previas" className="mb-6 flex flex-wrap gap-3"><Link className="min-h-11 rounded border border-border p-3 font-bold" href={`/admin/productos-digitales/${p.slug}/landings`}>Editar páginas de campaña</Link><a className="min-h-11 rounded border border-border p-3 font-bold" href={`/admin/productos-digitales/${p.slug}/preview`} target="_blank" rel="noreferrer">Preview de ficha</a></nav>}
             {p?.coming_soon && <p className="mb-5 rounded border border-border p-4">Disponible próximamente · visible al público, sin compras. Puedes guardar cambios editoriales sin precio ni PDF.</p>}
             {p && <Link className="mb-5 inline-flex min-h-12 items-center rounded border border-border p-3 font-bold" href={`/admin/productos-digitales/${p.slug}/regalar`}>ENVIAR COMO REGALO</Link>}
             <form onSubmit={submit} className="grid max-w-3xl gap-5">

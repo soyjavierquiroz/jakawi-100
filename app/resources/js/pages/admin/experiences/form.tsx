@@ -830,8 +830,8 @@ export default function ExperienceForm({
                                 </p>
                                 <dl className="space-y-3 text-sm">
                                     {[
-                                        ['Experience', publication.editorial],
-                                        ['Landing', publication.landing],
+                                        ['Experiencia', publication.editorial],
+                                        ['Página de campaña', publication.landing],
                                         ['Catálogo', publication.catalog],
                                         ['Explorar', publication.explore],
                                         ['Partner', publication.partner],
@@ -915,7 +915,7 @@ export default function ExperienceForm({
                                         href={publication.landingPreviewUrl}
                                         className="inline-flex min-h-11 items-center font-bold text-brand underline"
                                     >
-                                        Previsualizar landing · Admin
+                                        Vista previa administrativa
                                     </Link>
                                 )}
                                 <Link

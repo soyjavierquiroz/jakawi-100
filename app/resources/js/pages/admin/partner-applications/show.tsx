@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 import { Link, useForm } from '@inertiajs/react';
 import AdminLayout from '../layout';
 import OwnershipBlock from '../ownership-block';
@@ -26,7 +27,7 @@ export default function PartnerApplicationShow({ application, statuses, ownershi
         </form>
         {application.partner ? <section className="mt-6 rounded border p-5">
             <h2 className="font-semibold">Partner creado: {application.partner.name}</h2>
-            <p>Estado: {application.partner.status}</p>
+            <p>Estado: {displayLabel(application.partner.status)}</p>
             <Link className="underline" href={`/admin/partners/${application.partner.id}/edit`}>Completar establecimiento y sucursales</Link>
         </section> : application.status === 'APPROVED' && <form className="mt-6 max-w-xl space-y-3 rounded border p-5" onSubmit={e => { e.preventDefault(); conversion.post(`${base}/convertir`); }}>
             <h2 className="font-semibold">Convertir en Partner</h2>
@@ -39,16 +40,16 @@ export default function PartnerApplicationShow({ application, statuses, ownershi
         {application.partner && <section className="mt-6 max-w-xl space-y-4 rounded border p-5">
             <h2 className="font-semibold">Owner autorizado del establecimiento</h2>
             <ul>{partnerOwners.map((u: any) => <li key={u.id}>#{u.id} · {u.name} · {u.email} · {u.email_verified_at ? 'Correo verificado' : 'Correo sin verificar'}</li>)}</ul>
-            <p className="text-sm">Selecciona una cuenta COM existente después de comprobar su autorización para representar al negocio. El email de contacto no otorga propiedad. No se cambian contraseñas ni se marca el correo como verificado.</p>
+            <p className="text-sm">Selecciona una cuenta COM existente después de comprobar su autorización para representar al negocio. El correo electrónico de contacto no otorga propiedad. No se cambian contraseñas ni se marca el correo como verificado.</p>
             {!invitationEmailAvailable && <p className="text-sm text-warning">Correo saliente no operativo: el transporte actual no entrega emails. No se envían invitaciones desde este flujo. La vinculación administrativa a una cuenta existente sigue disponible.</p>}
             <form className="flex gap-2" onSubmit={e => { e.preventDefault(); search.get(base, { preserveScroll: true }); }}>
-                <input aria-label="Buscar cuenta owner" minLength={2} required placeholder="Nombre o email de cuenta COM" className="min-w-0 flex-1 rounded border p-2" value={search.data.owner_q} onChange={e => search.setData('owner_q', e.target.value)}/><button className="rounded border px-3">Buscar</button>
+                <input aria-label="Buscar cuenta del propietario" minLength={2} required placeholder="Nombre o correo electrónico de la cuenta COM" className="min-w-0 flex-1 rounded border p-2" value={search.data.owner_q} onChange={e => search.setData('owner_q', e.target.value)}/><button className="rounded border px-3">Buscar</button>
             </form>
             <form className="space-y-3" onSubmit={e => { e.preventDefault(); owner.post(`${base}/owner`, { preserveScroll: true, onSuccess: () => owner.reset() }); }}>
                 <label className="block">Cuenta autorizada<select required className="block w-full rounded border p-2" value={owner.data.owner_user_id} onChange={e => owner.setData('owner_user_id', e.target.value)}><option value="">Selecciona una cuenta</option>{accessCandidates.map((u: any) => <option key={u.id} value={u.id}>#{u.id} · {u.name} · {u.email} · {u.email_verified_at ? 'Verificado' : 'Sin verificar'}</option>)}</select></label>
                 <label className="block">Motivo y comprobación de autorización<textarea required minLength={10} maxLength={1000} className="block w-full rounded border p-2" value={owner.data.authorization_reason} onChange={e => owner.setData('authorization_reason', e.target.value)}/></label>
                 <label className="flex items-start gap-2"><input required type="checkbox" checked={owner.data.authorization_confirmed} onChange={e => owner.setData('authorization_confirmed', e.target.checked)}/>He comprobado que esta cuenta está autorizada para gestionar el establecimiento como owner.</label>
-                <Errors errors={owner.errors}/><button disabled={owner.processing} className="rounded border px-4 py-2">Vincular owner autorizado</button>
+                <Errors errors={owner.errors}/><button disabled={owner.processing} className="rounded border px-4 py-2">Vincular propietario autorizado</button>
             </form>
             <p className="text-sm">Acceso con la cuenta existente en <a className="underline" href="/partner/login">/partner/login</a>. Si todavía no tiene cuenta, su titular puede usar el registro COM existente; después busca y vincula esa cuenta.</p>
         </section>}

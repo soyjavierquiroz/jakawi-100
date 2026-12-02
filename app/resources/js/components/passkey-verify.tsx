@@ -50,17 +50,17 @@ export default function PasskeyVerify({
                 <Button
                     type="button"
                     variant="outline"
-                    className={cn('w-full', buttonClassName)}
+                    className={cn('h-auto min-h-12 w-full whitespace-normal', buttonClassName)}
                     onClick={verify}
                     disabled={isLoading}
                 >
                     {isLoading ? <Spinner /> : <KeyRound className="h-4 w-4" />}
                     {isLoading
-                        ? (loadingLabel ?? 'Verificando passkey...')
-                        : (label ?? 'Ingresar con passkey')}
+                        ? (loadingLabel ?? 'Verificando llave de acceso...')
+                        : (label ?? 'Iniciar sesión con llave de acceso')}
                 </Button>
                 {error && (
-                    <InputError message={error} className="text-center" />
+                    <InputError message="No pudimos verificar tu llave de acceso. Inténtalo nuevamente o usa tu contraseña." className="text-center" />
                 )}
             </div>
 

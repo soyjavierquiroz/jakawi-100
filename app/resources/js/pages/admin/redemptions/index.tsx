@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 import { ListFilters } from '@/components/list-filters';
 import { ListPagination, type ListPage } from '@/components/list-pagination';
 import AdminLayout from '../layout';
@@ -25,7 +26,7 @@ export default function Redemptions({ redemptions }: any) {
                                 <td>{r.partner_name}</td>
                                 <td>{r.location_name}</td>
                                 <td>{r.benefit_title}</td>
-                                <td>{r.status}</td>
+                                <td>{displayLabel(r.status)}</td>
                                 <td>{r.savings_amount}</td>
                             </tr>
                         ))}

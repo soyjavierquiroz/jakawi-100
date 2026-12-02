@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 import { EditorialBlocksEditor } from '@/components/marketing/EditorialBlocksEditor';
 import { ListPagination, type ListPage } from '@/components/list-pagination';
 import { ImageUpload } from '@/components/media/image-upload';
@@ -234,10 +235,10 @@ export default function Index({
     return (
         <AdminLayout
             title={
-                subject ? `Landings: ${subject.title}` : 'Marketing Landings'
+                subject ? `Landings: ${subject.title}` : 'Páginas de campaña'
             }
         >
-            <Head title="Marketing Landings" />
+            <Head title="Páginas de campaña" />
             {subject && (
                 <Link
                     href={productUrl}
@@ -262,9 +263,9 @@ export default function Index({
                                 setSelected('');
                             }}
                         >
-                            <option value="DIGITAL">Producto digital</option><option value="BENEFIT">Benefit</option>
-                            <option value="EXPERIENCE">Experience</option>
-                            <option value="CHALLENGE">Challenge</option>
+                            <option value="DIGITAL">Producto digital</option><option value="BENEFIT">Beneficio</option>
+                            <option value="EXPERIENCE">Experiencia</option>
+                            <option value="CHALLENGE">Reto</option>
                         </select>
                     </label>
                     <label className="text-sm font-bold">
@@ -332,9 +333,9 @@ export default function Index({
                         )}
                     </section>
                     <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
-                        <h2 className="text-xl font-extrabold">Landings</h2>
+                        <h2 className="text-xl font-extrabold">Páginas de campaña</h2>
                         <button className={button} onClick={() => begin(null)}>
-                            Nueva Landing
+                            Nueva página de campaña
                         </button>
                     </div>
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -357,7 +358,7 @@ export default function Index({
                                     )}
                                 </h3>
                                 <p className="mt-1 text-sm break-all text-muted-foreground">
-                                    {item.status} · {item.default_scope} · /l/
+                                    {displayLabel(item.status)} · {displayLabel(item.default_scope)} · /l/
                                     {item.slug}
                                     {item.campaign_key
                                         ? ` · ${item.campaign_key}`
@@ -377,7 +378,7 @@ export default function Index({
                                             setWidth(390);
                                         }}
                                     >
-                                        Preview
+                                        Vista previa
                                     </button>
                                     <button
                                         className="underline"
@@ -613,10 +614,10 @@ export default function Index({
                                             {form.name || 'Nueva landing'}
                                         </h2>
                                         <span className="rounded border border-border px-2 py-1 text-xs font-bold">
-                                            {editing?.status ?? 'DRAFT'}
+                                            {displayLabel(editing?.status ?? 'DRAFT')}
                                         </span>
                                         <span className="text-xs">
-                                            Audience: {form.default_scope}
+                                            Audiencia: {displayLabel(form.default_scope)}
                                         </span>
                                         <span
                                             className={`text-xs font-bold ${dirty ? 'text-warning' : 'text-success'}`}
@@ -632,7 +633,7 @@ export default function Index({
                                                 role="status"
                                                 className="text-xs text-success"
                                             >
-                                                ✓ LANDING GUARDADA
+                                                ✓ PÁGINA GUARDADA
                                             </span>
                                         )}
                                     </div>
@@ -708,11 +709,10 @@ export default function Index({
                                     <p className="mb-2 text-xs font-extrabold">
                                         1 · CREAR CON IA{' '}
                                         <span className="ml-3 font-normal text-muted-foreground">
-                                            2 · EDITAR → 3 · PREVIEW → 4 ·
-                                            PUBLICAR
+                                            2 · EDITAR → 3 · VISTA PREVIA → 4 · PUBLICAR
                                         </span>
                                     </p>
-                                    {formSubject?.editorialReference && <details className="my-6 rounded border border-border p-4"><summary className="min-h-11 cursor-pointer font-bold">Brief original del propietario · Solo referencia editorial</summary><pre className="mt-4 font-sans text-sm leading-6 whitespace-pre-wrap break-words">{formSubject.editorialReference}</pre></details>}
+                                    {formSubject?.editorialReference && <details className="my-6 rounded border border-border p-4"><summary className="min-h-11 cursor-pointer font-bold">Instrucciones originales del propietario · Solo referencia editorial</summary><pre className="mt-4 font-sans text-sm leading-6 whitespace-pre-wrap break-words">{formSubject.editorialReference}</pre></details>}
                                     {formSubject?.type === 'DIGITAL' && <EditorialBlocksEditor value={form.editorial_blocks} onChange={value=>setForm(f=>({...f,editorial_blocks:value}))} errors={errors} />}
                                     {offer && formSubject && (
                                         <LandingJsonControls
@@ -822,8 +822,8 @@ export default function Index({
                                         Los datos comerciales y condiciones se
                                         toman automáticamente del producto.
                                     </p>
-                                    {field('eyebrow', 'Eyebrow')}
-                                    {field('headline', 'Headline')}
+                                    {field('eyebrow', 'Texto de apertura')}
+                                    {field('headline', 'Titular')}
                                     {offer &&
                                         field(
                                             'headline_emphasis',
@@ -836,7 +836,7 @@ export default function Index({
                                     )}
                                     {field(
                                         'reward_display_override',
-                                        'Copy complementario del valor',
+                                        'Texto complementario del valor',
                                     )}
                                     {offer && (
                                         <>
@@ -851,7 +851,7 @@ export default function Index({
                                                     className="flex flex-col gap-1 text-sm font-bold"
                                                 >
                                                     {key === 'hero_layout'
-                                                        ? 'Hero'
+                                                        ? 'Sección principal'
                                                         : 'Densidad'}
                                                     <select
                                                         name={key}
@@ -910,7 +910,7 @@ export default function Index({
                                     {offer && (
                                         <fieldset className="col-span-full flex flex-wrap gap-5">
                                             <legend className="sr-only">
-                                                Media
+                                                Contenido visual
                                             </legend>
                                             {[
                                                 ['IMAGE', 'Imagen'],
@@ -952,7 +952,7 @@ export default function Index({
                                     {(!offer ||
                                         form.media_mode === 'IMAGE') && (
                                         <>
-                                            <div className="col-span-full"><ImageUpload key={editing?.id ?? 'new'} name="hero" label="Imagen de la Landing" currentUrl={currentMediaUrl ? String(currentMediaUrl) : null} error={errors.hero || errors.image} onChange={(token, remove) => setForm(value => ({...value, hero_upload: token, hero_remove: remove ? '1' : '0'}))} /></div>
+                                            <div className="col-span-full"><ImageUpload key={editing?.id ?? 'new'} name="hero" label="Imagen de la página" currentUrl={currentMediaUrl ? String(currentMediaUrl) : null} error={errors.hero || errors.image} onChange={(token, remove) => setForm(value => ({...value, hero_upload: token, hero_remove: remove ? '1' : '0'}))} /></div>
                                             {field(
                                                 'hero_alt',
                                                 'Descripción del visual (alt)',
@@ -976,7 +976,7 @@ export default function Index({
                                     {section('CAPTACIÓN')}
                                     {field(
                                         'acquisition_headline',
-                                        'Headline al crear cuenta',
+                                        'Titular al crear cuenta',
                                     )}
                                     {field(
                                         'acquisition_supporting_copy',
@@ -1017,19 +1017,19 @@ export default function Index({
                                             }
                                         >
                                             <option value="NONE">
-                                                NONE · Solo enlace directo
+                                                Solo enlace directo
                                             </option>
                                             <option value="GUESTS">
-                                                GUESTS · Visitantes
+                                                Visitantes
                                             </option>
                                             <option value="ALL">
-                                                ALL · Todos
+                                                Todos
                                             </option>
                                         </select>
                                     </label>
                                     {errors.default_scope && (
                                         <p className="text-danger">
-                                            {errors.default_scope}
+                                            {displayLabel(errors.default_scope)}
                                         </p>
                                     )}
                                     <p className="col-span-full text-sm text-muted-foreground">
@@ -1060,13 +1060,13 @@ export default function Index({
                                                             }}
                                                         >
                                                             <option value="DIGITAL">Producto digital</option><option value="BENEFIT">
-                                                                Benefit
+                                                                Beneficio
                                                             </option>
                                                             <option value="EXPERIENCE">
-                                                                Experience
+                                                                Experiencia
                                                             </option>
                                                             <option value="CHALLENGE">
-                                                                Challenge
+                                                                Reto
                                                             </option>
                                                         </select>
                                                     </label>
@@ -1162,19 +1162,19 @@ export default function Index({
                                             {offer && (
                                                 <>
                                                     <label className="text-sm font-bold">
-                                                        Template
+                                                        Plantilla
                                                         <select
                                                             className={control}
                                                             disabled
                                                             value="OFFER_CONVERSION"
                                                         >
                                                             <option>
-                                                                OFFER_CONVERSION
+                                                                Página de oferta
                                                             </option>
                                                         </select>
                                                     </label>
                                                     <label className="text-sm font-bold">
-                                                        Theme
+                                                        Tema visual
                                                         <select
                                                             name="marketing_theme"
                                                             className={control}
@@ -1194,10 +1194,10 @@ export default function Index({
                                                             }
                                                         >
                                                             <option value="LIGHT_CONVERSION">
-                                                                Light Conversion
+                                                                Tema claro
                                                             </option>
                                                             <option value="DARK_CONVERSION">
-                                                                Dark Conversion
+                                                                Tema oscuro
                                                             </option>
                                                         </select>
                                                         {errors.marketing_theme && (
@@ -1240,11 +1240,10 @@ export default function Index({
                             }}
                         >
                             <h2 className="text-xl font-bold">
-                                Duplicar landing
+                                Duplicar página
                             </h2>
                             <p className="text-sm">
-                                Mismo producto y presentación. La copia se
-                                guarda como DRAFT.
+                                Mismo producto y presentación. La copia se guarda como borrador.
                             </p>
                             {(['name', 'slug', 'campaign_key'] as const).map(
                                 (key) => (

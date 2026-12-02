@@ -173,7 +173,7 @@ class AdminController extends Controller
                     return;
                 } $locationIds = $request->input('location_ids', []);
                 if (Location::query()->whereIn('id', $locationIds)->where('partner_id', $request->input('partner_id'))->count() !== count(array_unique($locationIds))) {
-                    $validator->errors()->add('location_ids', 'Selected locations must belong to the benefit partner.');
+                    $validator->errors()->add('location_ids', 'Las sedes seleccionadas deben pertenecer al negocio aliado de este beneficio.');
                 }
             });
             $data = $validator->validate();

@@ -34,15 +34,15 @@ export default function Profile(
 
     return (
         <>
-            <Head title="Profile settings" />
+            <Head title="Configuración del perfil" />
 
-            <h1 className="sr-only">Profile settings</h1>
+            <h1 className="sr-only">Configuración del perfil</h1>
 
             <div className="space-y-6">
                 <Heading
                     variant="small"
-                    title="Profile"
-                    description="Update your name and email address"
+                    title="Perfil"
+                    description="Actualiza tu nombre y correo electrónico."
                 />
 
                 <Form
@@ -55,7 +55,7 @@ export default function Profile(
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                <Label htmlFor="name">Name</Label>
+                                <Label htmlFor="name">Nombre</Label>
 
                                 <Input
                                     id="name"
@@ -64,7 +64,7 @@ export default function Profile(
                                     name="name"
                                     required
                                     autoComplete="name"
-                                    placeholder="Full name"
+                                    placeholder="Nombre completo"
                                 />
 
                                 <InputError
@@ -74,7 +74,7 @@ export default function Profile(
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
+                                <Label htmlFor="email">Correo electrónico</Label>
 
                                 <Input
                                     id="email"
@@ -84,7 +84,7 @@ export default function Profile(
                                     name="email"
                                     required
                                     autoComplete="username"
-                                    placeholder="Email address"
+                                    placeholder="Correo electrónico"
                                 />
 
                                 <InputError
@@ -94,29 +94,27 @@ export default function Profile(
                             </div>
 
                             <input type="hidden" name="marketing_opt_in" value="0" />
-                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing_opt_in" value="1" defaultChecked={auth.user.marketing_opt_in === true} />Quiero recibir novedades, beneficios y experiencias de JAKAWI por email.</label>
+                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing_opt_in" value="1" defaultChecked={auth.user.marketing_opt_in === true} />Quiero recibir novedades, beneficios y experiencias de JAKAWI por correo electrónico.</label>
                             {auth.user.marketing_opt_in == null && <p className="text-sm text-muted-foreground">Aún no has indicado tu preferencia. Se guardará al actualizar el perfil.</p>}
                             {/* @chisel-email-verification */}
                             {mustVerifyEmail &&
                                 auth.user.email_verified_at === null && (
                                     <div>
                                         <p className="-mt-4 text-sm text-muted-foreground">
-                                            Your email address is unverified.{' '}
+                                            Tu correo electrónico está pendiente de confirmación.{' '}
                                             <Link
                                                 href={send()}
                                                 as="button"
                                                 className="text-foreground underline decoration-neutral-300 underline-offset-4 transition-colors duration-300 ease-out hover:decoration-current! dark:decoration-neutral-500"
                                             >
-                                                Click here to re-send the
-                                                verification email.
+                                                Reenviar enlace de verificación
                                             </Link>
                                         </p>
 
                                         {status ===
                                             'verification-link-sent' && (
                                             <div className="mt-2 text-sm font-medium text-green-600">
-                                                A new verification link has been
-                                                sent to your email address.
+                                                ¡Listo! Te enviamos un nuevo enlace para confirmar tu correo electrónico.
                                             </div>
                                         )}
                                     </div>
@@ -128,7 +126,7 @@ export default function Profile(
                                     disabled={processing}
                                     data-test="update-profile-button"
                                 >
-                                    Save
+                                    Guardar
                                 </Button>
                             </div>
                         </>
@@ -144,7 +142,7 @@ export default function Profile(
 Profile.layout = {
     breadcrumbs: [
         {
-            title: 'Profile settings',
+            title: 'Configuración del perfil',
             href: edit(),
         },
     ],

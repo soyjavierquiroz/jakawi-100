@@ -1,3 +1,4 @@
+import { displayLabel } from '@/lib/display-label';
 import { useForm } from '@inertiajs/react';
 import AdminLayout from '../layout';
 
@@ -9,7 +10,7 @@ export default function CityForm({ city, statuses }: { city?: any; statuses: str
         <label className="grid gap-1 text-sm">Slug<input required value={form.data.slug} onChange={(e) => form.setData('slug', e.target.value)} /></label>
         <label className="grid gap-1 text-sm">País<input required maxLength={2} value={form.data.country_code} onChange={(e) => form.setData('country_code', e.target.value.toUpperCase())} /></label>
         <label className="grid gap-1 text-sm">Región<input value={form.data.region} onChange={(e) => form.setData('region', e.target.value)} /></label>
-        {!city && <label className="grid gap-1 text-sm">Estado<select value={form.data.status} onChange={(e) => form.setData('status', e.target.value)}>{statuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></label>}
+        {!city && <label className="grid gap-1 text-sm">Estado<select value={form.data.status} onChange={(e) => form.setData('status', e.target.value)}>{statuses.map((status) => <option key={status} value={status}>{displayLabel(status)}</option>)}</select></label>}
         <label className="grid gap-1 text-sm">Prioridad<input required type="number" value={form.data.priority} onChange={(e) => form.setData('priority', Number(e.target.value))} /></label>
         <fieldset className="grid gap-3 rounded-xl border border-border p-4"><legend className="px-1 font-bold">Comunidad JAKAWI · WhatsApp</legend>
             <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={form.data.community_enabled} onChange={e => form.setData('community_enabled', e.target.checked)} />Habilitar comunidad para esta ciudad</label>

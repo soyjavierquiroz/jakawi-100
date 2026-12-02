@@ -161,7 +161,7 @@ export default function ResourceIndex({ title, resource, items: page, partners =
         <label className="grid gap-1 text-sm">Ordenar<select className={inputClass} value={filters.sort ?? 'name'} onChange={e => submit({ sort: e.target.value })}><option value="name">Nombre A–Z</option><option value="newest">Más recientes</option></select></label>
       </form>
       <p role="status" className="mb-3 text-sm text-muted-foreground">
-        {visible.length} de {page.total} {isPartner ? "Partners" : "Locations"}
+        {visible.length} de {page.total} {isPartner ? "Partners" : "Sedes"}
       </p>
       <div className="space-y-3 xl:space-y-0 xl:overflow-hidden xl:rounded-xl xl:border xl:border-border">
         <div
@@ -238,7 +238,7 @@ export default function ResourceIndex({ title, resource, items: page, partners =
               {isPartner ? (
                 <>
                   <p className="mb-1 text-xs font-semibold text-muted-foreground xl:hidden">
-                    MEDIA
+                    Contenido visual
                   </p>
                   <p>Logo: {item.logoUrl ? "Sí" : "Pendiente"}</p>
                   <p>Portada: {item.cover_path ? "Sí" : "Pendiente"}</p>

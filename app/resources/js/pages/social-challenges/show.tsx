@@ -29,7 +29,7 @@ function EntryCard({entry:e,index,c,qualified,best,canAdd,slow,highlight}:{entry
   {!failed&&!inspecting&&e.requirements.length>0&&<ul className="mt-3 space-y-1 text-sm">{e.requirements.map(rule=><li key={rule.key}><span aria-hidden="true">{rule.status==='PASS'?'✓':rule.status==='FAIL'?'✕':'?'}</span> {rule.status==='FAIL'&&rule.key.startsWith('hashtag:')?'Falta ':''}{rule.label}{rule.status==='UNKNOWN'?' · por confirmar':''}</li>)}</ul>}
   {valid&&c.qualification_type==='VALID_EVIDENCE'&&qualified&&<p className="mt-2 font-bold">¡Cumpliste el reto!</p>}
   {below&&c.qualification_metric&&c.qualification_target!==null&&currentMetric!==null&&<p className="mt-2 font-bold">{currentMetric} / {c.qualification_target} {metric(c.qualification_metric)} · Te faltan {c.qualification_target-currentMetric} {metric(c.qualification_metric)}.</p>}
-  <p className="mt-2 text-sm">{e.platform||'Plataforma por verificar'} · {e.likes??'—'} likes · {e.views??'—'} vistas · {e.comments??'—'} comentarios</p>
+  <p className="mt-2 text-sm">{e.platform||'Plataforma por verificar'} · {e.likes??'—'} Me gusta · {e.views??'—'} vistas · {e.comments??'—'} comentarios</p>
   <p className="mt-1 text-xs text-muted-foreground">Última actualización: {e.checked_at?date(e.checked_at):'Pendiente'}</p>
   {invalid&&canAdd&&<a href="#participar" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-brand px-3 text-sm font-extrabold text-brand-foreground">ENVIAR OTRA PUBLICACIÓN</a>}
   {!e.refresh_pending&&c.status==='open'&&<button className="mt-3 min-h-11 rounded-xl border px-3 text-sm font-bold" onClick={()=>router.post(`/retos/${c.slug}/actualizar`,{entry_id:e.entry_id})}>VOLVER A VERIFICAR</button>}

@@ -330,7 +330,7 @@ export default function PartnerLocationForm({
     <Layout title={title} partner={portalPartner!}>
       <div className="mx-auto max-w-5xl space-y-6">
         <Link href={portalPartner ? (isPartner ? portalBase : `${portalBase}/perfil#sedes`) : `/admin/${resource}${listingQuery}`} className={`${actionClass} border-transparent px-0`}>
-          ← {portalPartner ? (isPartner ? "Inicio del establecimiento" : "Perfil y sedes") : `Volver a ${isPartner ? "Partners" : "Locations"}`}
+          ← {portalPartner ? (isPartner ? "Inicio del establecimiento" : "Perfil y sedes") : `Volver a ${isPartner ? "Partners" : "Sedes"}`}
         </Link>
         {!portalPartner && isPartner && item && props.canSupport === true && <Link className={primaryClass} href={`/admin/soporte?partner=${item.id}`}>Gestionar Partner</Link>}
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -427,8 +427,7 @@ export default function PartnerLocationForm({
                   </div>
                   <div className="min-w-0 space-y-3 [&_img]:aspect-[4/5] [&_img]:max-h-80 [&_img]:object-contain">
                     <p className="text-sm text-muted-foreground">
-                      Portada 4:5. Desktop conserva la composición; mobile utiliza recorte
-                      responsive.
+                      Portada 4:5. En computadoras conserva la composición; en celulares, el recorte se adapta a la pantalla.
                     </p>
                     {media("cover", "Portada")}
                   </div>

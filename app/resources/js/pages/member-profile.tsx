@@ -268,7 +268,7 @@ export default function MemberProfile({
                             <p className="text-sm text-muted-foreground">{user.email_verified_at ? 'Correo verificado.' : 'Correo pendiente de verificación. Algunas acciones pueden requerir verificarlo.'}</p>
                             {!user.email_verified_at && <button type="button" onClick={() => router.post('/email/verification-notification')} className="min-h-11 text-left text-sm font-semibold text-brand underline underline-offset-4">Enviar enlace de verificación</button>}
                             {status === 'verification-link-sent' && <p className="text-sm text-success">Enlace de verificación enviado.</p>}
-                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.marketing_opt_in} onChange={e => setForm(current => ({ ...current, marketing_opt_in: e.target.checked }))} />Quiero recibir novedades, beneficios y experiencias de JAKAWI por email.</label>
+                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={form.marketing_opt_in} onChange={e => setForm(current => ({ ...current, marketing_opt_in: e.target.checked }))} />Quiero recibir novedades, beneficios y experiencias de JAKAWI por correo electrónico.</label>
                         </div>
                         <label className="mt-6 block border-t border-border pt-5 text-sm font-semibold">
                             Ciudad

@@ -32,7 +32,7 @@ export default function Register({ referralCode, benefitJourney }: Props) {
                                 <InputError message={errors.name} />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Correo</Label>
+                                <Label htmlFor="email">Correo electrónico</Label>
                                 <Input id="email" name="email" type="email" required autoComplete="email" placeholder="tu@correo.com" />
                                 <InputError message={errors.email} />
                             </div>
@@ -42,7 +42,7 @@ export default function Register({ referralCode, benefitJourney }: Props) {
                                 <p id="whatsapp-hint" className="text-sm text-muted-foreground">Número de Bolivia; incluye el código de país si usas otro país.</p>
                                 <InputError message={errors.whatsapp} />
                             </div>
-                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing_opt_in" value="1" defaultChecked />Quiero recibir novedades, beneficios y experiencias de JAKAWI por email.</label>
+                            <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing_opt_in" value="1" defaultChecked />Quiero recibir novedades, beneficios y experiencias de JAKAWI por correo electrónico.</label>
                             <Button type="submit" className="funnel-primary-action mt-2 w-full" disabled={processing} data-test="register-user-button">
                                 {processing && <Spinner />}
                                 {benefitJourney ? 'Crear cuenta y continuar' : 'Crear cuenta gratis'}
