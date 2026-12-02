@@ -36,7 +36,7 @@ class PioneerLaunchOfferTest extends TestCase
     }
     private function buy(string $email='pioneer@qa.invalid'): MembershipBankPayment
     {
-        $this->get('/membresia/checkout?oferta=pioneer')->assertOk()->assertSee('1 PRODUCTO DIGITAL GRATIS')->assertSee('30%')->assertSee('HASTA 50%')->assertSee('Completa tu compra Pionero')->assertSee('Ingresa tus datos para generar tu QR exclusivo de pago.')->assertSee('GENERAR MI QR DE PAGO')->assertSee('Pago único · Confirmación automática')->assertDontSee('QUIERO SER PIONERO POR');
+        $this->get('/membresia/checkout?oferta=pioneer')->assertOk()->assertSee('1 PRODUCTO DIGITAL GRATIS')->assertSee('30%')->assertSee('Hasta 50% Partners')->assertSee('Completa tu compra Pionero')->assertSee('Ingresa tus datos para generar tu QR exclusivo de pago.')->assertSee('GENERAR MI QR DE PAGO')->assertSee('Pago seguro con CobraFácil · Confirmación automática · Sin comprobantes')->assertDontSee('QUIERO SER PIONERO POR');
         $response=$this->post('/membresia/checkout',['name'=>'Pionero QA','email'=>$email,'offer'=>'pioneer'])->assertSessionHasNoErrors();
         $order=MembershipBankPayment::latest('id')->firstOrFail();
         $response->assertRedirect('/membresia/checkout?orden='.$order->reference);
@@ -56,7 +56,7 @@ class PioneerLaunchOfferTest extends TestCase
     public function test_guest_payment_delivers_one_membership_gift_and_permanent_terms_without_login(): void
     {
         $order=$this->buy();$this->assertNull($order->user_id);$this->assertGuest();
-        $this->get('/membresia/checkout?orden='.$order->reference)->assertOk()->assertSee('QR dinámico CobraFácil')->assertSee('PAGO ÚNICO ANTICIPADO');
+        $this->get('/membresia/checkout?orden='.$order->reference)->assertOk()->assertSee('QR dinámico CobraFácil')->assertSee('Pago único');
         if ($path=getenv('PIONEER_QA_HTML')) file_put_contents($path,$this->get('/membresia/checkout?orden='.$order->reference)->getContent());
         $this->pay($order);$m=$order->fresh()->membership;
         $this->assertSame('pioneer',$m->type);$this->assertTrue($m->isActive());$this->assertNull($m->effectiveEndsAt());
@@ -65,7 +65,7 @@ class PioneerLaunchOfferTest extends TestCase
         $this->assertDatabaseCount('reward_transactions',0);$this->assertGuest();
         $standardUser=User::factory()->create();app(MembershipService::class)->activate($standardUser,null);
         $this->assertSame(0,DigitalGift::where('user_id',$standardUser->id)->count(), 'Pionero must not enable standard gifts globally');
-        $this->get('/membresia/checkout?orden='.$order->reference)->assertSee('¡BIENVENIDO A JAKAWI PIONERO!')->assertSee('ELEGIR MI REGALO DIGITAL');
+        $this->get('/membresia/checkout?orden='.$order->reference)->assertSee('¡Bienvenido a JAKAWI PIONERO!')->assertSee('ELEGIR MI REGALO DIGITAL');
         $this->actingAs($m->user)->get('/mi-jakawi')->assertInertia(fn(Assert $p)=>$p->where('membershipStatus.pioneer_badge',true)->where('hasWelcomeGift',true)->etc());
     }
     public function test_gift_is_selected_later_once_and_remains_after_membership_expiry(): void
@@ -148,7 +148,7 @@ class PioneerLaunchOfferTest extends TestCase
         $pioneer=$this->buy();
         $this->assertNotSame($standard->id,$pioneer->id);
         $this->assertSame(PioneerOffer::PRODUCT,$pioneer->purchase_terms['product_key']);
-        $this->get('/membresia/checkout?oferta=standard')->assertSee('12 meses de beneficios')->assertDontSee('1 PRODUCTO DIGITAL GRATIS')->assertDontSee('30%')->assertDontSee('HASTA 50%');
+        $this->get('/membresia/checkout?oferta=standard')->assertSee('12 meses de beneficios')->assertDontSee('1 PRODUCTO DIGITAL GRATIS')->assertDontSee('30%')->assertDontSee('Hasta 50% Partners');
         foreach (['standard','pioneer','pioneer','standard'] as $offer) {
             $this->post('/membresia/checkout',['name'=>'QA','email'=>'qa@qa.invalid','offer'=>$offer])->assertRedirect('/membresia/checkout?orden='.($offer==='pioneer'?$pioneer:$standard)->reference);
         }
@@ -196,10 +196,12 @@ class PioneerLaunchOfferTest extends TestCase
     public function test_order_snapshot_drives_premium_checkout_and_qr_recovery_keeps_one_order(): void
     {
         AppSetting::where('key',PioneerOffer::KEY)->update(['value'=>json_encode(['enabled'=>true,'amount'=>'125.50'])]);
-        $this->get('/membresia/checkout?oferta=pioneer')->assertSee('Bs 125,50 · Pago único · Confirmación automática');
+        $this->get('/membresia/checkout?oferta=pioneer')->assertSee('Bs 125,50')->assertSee('Pago único');
         $order=$this->buy();
         AppSetting::where('key',PioneerOffer::KEY)->update(['value'=>json_encode(['enabled'=>false,'amount'=>'200.00'])]);
-        $page=$this->get('/membresia/checkout?orden='.$order->reference)->assertOk()->assertSee('125,50')->assertDontSee('200,00')->assertSee('15 MESES DE MEMBRESÍA')->assertSee('Bs 49')->assertSee('INSIGNIA PIONERO DE POR VIDA')->assertSee('30%')->assertSee('HASTA 50%')->assertSee('COMPLETA TU PAGO Y ASEGURA TU CONDICIÓN PIONERO')->assertSee('QR dinámico CobraFácil')->assertSee('Sin comprobantes')->assertSee('GUARDAR QR')->assertDontSee('GENERAR MI QR DE PAGO')->assertDontSee('Ya pagué');
+        $page=$this->get('/membresia/checkout?orden='.$order->reference)->assertOk()->assertSee('125,50')->assertDontSee('200,00')->assertSee('15 meses')->assertSee('Bs 49')->assertSee('Insignia Pionero de por vida')->assertSee('30%')->assertSee('Hasta 50% Partners')->assertSee('¡Ya casi eres Pionero!')->assertSee('PAGA CON QR COBRAFÁCIL')->assertSee('QR válido hasta las')->assertDontSee('Vencimiento del QR, independiente de la oferta.')->assertDontSee('Asegura hoy los beneficios especiales')->assertSee('QR dinámico CobraFácil')->assertSee('Sin comprobantes')->assertSee('GUARDAR QR')->assertDontSee('GENERAR MI QR DE PAGO')->assertDontSee('Ya pagué');
+        $this->assertSame(1,substr_count($page->getContent(),'Pago seguro con CobraFácil · Confirmación automática · Sin comprobantes'));
+        $this->assertStringContainsString(app(GatewayCheckout::class)->latest($order)->expires_at->timezone('America/La_Paz')->format('H:i'),$page->getContent());
         $this->fixture('pending',$page);
         $gateway=app(GatewayCheckout::class)->latest($order);
         $gateway->update(['status'=>'EXPIRED','qr_image'=>null]);
@@ -212,7 +214,7 @@ class PioneerLaunchOfferTest extends TestCase
         $gateway->update(['status'=>'PENDING','error_code'=>null]);
         $this->pay($order);
         $this->get('/membresia/checkout/'.$order->id.'/pago')->assertJsonPath('paid',true)->assertJsonPath('gateway.status','PAID');
-        $this->fixture('paid',$this->get('/membresia/checkout?orden='.$order->reference)->assertSee('¡BIENVENIDO A JAKAWI PIONERO!')->assertSee('ELEGIR MI REGALO DIGITAL')->assertDontSee('<figure class="payment-qr">',false));
+        $this->fixture('paid',$this->get('/membresia/checkout?orden='.$order->reference)->assertSee('¡Bienvenido a JAKAWI PIONERO!')->assertSee('ELEGIR MI REGALO DIGITAL')->assertDontSee('<figure class="payment-qr">',false));
         config(['jakawi.membership.official_launch_date'=>'2027-01-31']);
         $this->assertSame('2028-04-30',$order->fresh()->membership->effectiveEndsAt()->timezone('America/La_Paz')->toDateString());
         $rights=app(PioneerOffer::class)->entitlement($order->fresh()->user);
@@ -220,6 +222,6 @@ class PioneerLaunchOfferTest extends TestCase
         $this->flushSession();
         $this->post('/membresia/checkout',['offer'=>'standard','name'=>'Standard QA','email'=>'standard-visual@qa.invalid'])->assertRedirect();
         $standard=MembershipBankPayment::latest('id')->first();
-        $this->fixture('standard',$this->get('/membresia/checkout?orden='.$standard->reference)->assertSee('12 meses de beneficios')->assertDontSee('15 MESES')->assertDontSee('Bs 49')->assertDontSee('30%')->assertDontSee('HASTA 50%'));
+        $this->fixture('standard',$this->get('/membresia/checkout?orden='.$standard->reference)->assertSee('12 meses de beneficios')->assertDontSee('15 MESES')->assertDontSee('Bs 49')->assertDontSee('30%')->assertDontSee('Hasta 50% Partners'));
     }
 }
