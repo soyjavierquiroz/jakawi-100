@@ -92,11 +92,21 @@ La cola database existente `membership-notifications` procesa la activación.
 
 El scheduler existente ejecuta `cobrafacil:recover` cada minuto; rescata el buzón
 pendiente y consulta hasta 10 intentos vencidos por turno, durante 30 días. El
-navegador consulta solamente COM cada 6 segundos, con comprobación remota por
+navegador consulta solamente COM cada 5 segundos después de terminar la petición
+anterior, con comprobación remota por
 orden cada 45–60 segundos. Terminales se vuelven a comprobar cada hora para
 conservar pagos tardíos. Cache/locks compartidos limitan todas las operaciones
 API a 48/minuto, dejando margen al límite de 60. 429 aplaza el siguiente intento;
 los fallos de estado esperan 2–5 minutos. Timeout 4 s conexión / 12 s total.
+
+El comprobador compartido `resources/js/lib/gateway-status.ts` reemplaza los
+bucles anteriores digital/membresía: no solapa consultas, limita también Verificar
+ahora a esa cadencia y aplica un deadline de 16 s a fetch y lectura del JSON. Pausa
+y aborta al ocultar la página; reanuda al volver. Limpia listeners/timers al salir
+o desmontar y se detiene en PAID/EXPIRED/CANCELLED. La acción manual es secundaria;
+no existe YA PAGUÉ para CobraFácil. PENDING conserva el QR y muestra Esperando tu
+pago sin otorgar derechos. Los errores técnicos conservan el pedido y reintentan.
+El siguiente paso de una compra confirmada se carga por la lógica actual.
 
 Nunca se reintenta automáticamente una generación de resultado incierto.
 El intento se guarda antes de enviar el POST. Una pérdida sin paymentId bloquea

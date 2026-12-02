@@ -428,4 +428,97 @@ class CobraFacilTest extends TestCase
         $this->assertSame('pending',$o->fresh()->status);$this->assertSame('invalid_response',$g->fresh()->error_code);$this->assertDatabaseCount('digital_access_grants',0);
     }
 
+
+    public function test_status_endpoint_pending_keeps_the_same_qr_and_creates_no_rights(): void
+    {
+        $o = $this->order(); $g = $this->generate($o);
+        $this->travel(21)->seconds(); $this->clearRate();
+        $path = '/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago';
+        $qr = app(GatewayCheckout::class)->view($o)['qr'];
+        $this->actingAs($this->buyer)->getJson($path)->assertOk()->assertJsonPath('paid', false)
+            ->assertJsonPath('gateway.status', 'PENDING')->assertJsonPath('gateway.qr', $qr)
+            ->assertJsonPath('gateway.payment_id', $g->payment_id)->assertJsonPath('gateway.error', null);
+        $this->assertSame('pending', $o->fresh()->status);
+        $this->assertDatabaseCount('digital_payments', 0); $this->assertDatabaseCount('digital_access_grants', 0);
+        // Reloading the actual checkout recovers the existing attempt, never a new QR.
+        $this->get('/mi-jakawi/productos-digitales/pedidos/'.$o->reference)->assertOk()
+            ->assertInertia(fn ($page) => $page->where('gateway.status', 'PENDING')->where('gateway.qr', $qr));
+        $this->assertSame(1, $this->generations);
+    }
+
+    public function test_five_second_browser_reads_share_the_existing_remote_cadence(): void
+    {
+        $o = $this->order(); $g = $this->generate($o); $this->clearRate();
+        $this->actingAs($this->buyer);
+        for ($i = 0; $i < 12; $i++) {
+            $this->travel(5)->seconds();
+            $this->getJson('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago')
+                ->assertOk()->assertJsonPath('paid', false)->assertJsonPath('gateway.status', 'PENDING');
+        }
+        $this->assertSame(1, $g->fresh()->checks);
+        $this->assertCount(2, $this->sent); // one generation, one remote status in a minute
+        $this->assertDatabaseCount('digital_access_grants', 0);
+    }
+
+    public function test_status_endpoint_paid_uses_the_existing_processor_once(): void
+    {
+        $o = $this->order(); $g = $this->generate($o); $this->clearRate();
+        $this->states[$g->payment_id] = 'PAID'; $this->travel(21)->seconds();
+        $path = '/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago';
+        $this->actingAs($this->buyer)->getJson($path)->assertOk()->assertJsonPath('paid', false);
+        $event = GatewayEvent::sole(); $this->process($event); $this->process($event);
+        $this->getJson($path)->assertOk()->assertJsonPath('paid', true)->assertJsonPath('gateway.status', 'PAID');
+        $this->getJson($path)->assertOk()->assertJsonPath('paid', true);
+        $this->assertDatabaseCount('digital_access_grants', 1); $this->assertDatabaseCount('digital_payments', 1);
+    }
+
+    public function test_status_endpoint_expired_and_cancelled_preserve_the_order_for_recovery(): void
+    {
+        foreach (['EXPIRED', 'CANCELLED'] as $state) {
+            $this->buyer = User::factory()->create();
+            $this->clearRate(); $o = $this->order(); $g = $this->generate($o);
+            $this->states[$g->payment_id] = $state; $this->travel(21)->seconds(); $this->clearRate();
+            $this->actingAs($this->buyer)->getJson('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago')
+                ->assertOk()->assertJsonPath('paid', false)->assertJsonPath('gateway.status', $state)->assertJsonPath('gateway.qr', null);
+            $this->assertSame('pending', $o->fresh()->status);
+            $this->clearRate(); $new = $this->generate($o);
+            $this->assertNotSame($g->id, $new->id); $this->assertSame($g->order_key, $new->order_key);
+            $this->assertSame($o->amount, $new->amount);
+        }
+        $this->assertDatabaseCount('digital_access_grants', 0);
+    }
+
+    public function test_status_api_budget_returns_recoverable_error_without_rejecting_payment(): void
+    {
+        $o = $this->order(); $g = $this->generate($o); $this->travel(21)->seconds();
+        $key = 'cobrafacil:api:'.hash('sha256', config('cobrafacil.api_key'));
+        Cache::put($key.':calls', array_fill(0, 48, microtime(true)), 120);
+        Cache::forget($key.':next');
+        $path = '/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago';
+        $response = $this->actingAs($this->buyer)->getJson($path)->assertOk()->assertJsonPath('paid', false)
+            ->assertJsonPath('gateway.status', 'PENDING');
+        $this->assertNotNull($response->json('gateway.error'));
+        $this->assertNotNull($response->json('gateway.qr'));
+        $this->assertSame('rate_limited', $g->fresh()->error_code); $this->assertCount(1, $this->sent);
+        $this->travel(3)->minutes(); $this->clearRate();
+        $this->getJson($path)->assertOk()->assertJsonPath('gateway.error', null)->assertJsonPath('gateway.status', 'PENDING');
+        $this->assertSame('pending', $o->fresh()->status); $this->assertDatabaseCount('digital_access_grants', 0);
+    }
+
+    public function test_status_membership_checkout_waits_automatically_and_applies_payment_once(): void
+    {
+        $m = app(MembershipBankCheckout::class)->start($this->buyer); $g = $this->generate($m);
+        $this->actingAs($this->buyer)->get('/membresia/checkout')->assertOk()
+            ->assertSee('Esperando tu pago')->assertSee('Todavía no registramos un pago para esta orden')
+            ->assertSee('Verificar ahora')->assertDontSee('Ya pagué')->assertDontSee('<form id="payment-report"', false);
+        $this->travel(21)->seconds(); $this->clearRate();
+        $path = '/membresia/checkout/'.$m->id.'/pago';
+        $this->getJson($path)->assertOk()->assertJsonPath('paid', false)->assertJsonPath('gateway.status', 'PENDING');
+        $this->assertFalse($this->buyer->fresh()->hasActiveMembership());
+        $this->states[$g->payment_id] = 'PAID'; $this->travel(46)->seconds(); $this->clearRate();
+        $this->getJson($path)->assertOk(); $event = GatewayEvent::sole(); $this->process($event); $this->process($event);
+        $this->getJson($path)->assertOk()->assertJsonPath('paid', true);
+        $this->assertDatabaseCount('memberships', 1);
+        $this->get('/membresia/checkout')->assertOk()->assertSee('¡Pago confirmado!');
+    }
 }

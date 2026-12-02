@@ -1,68 +1,64 @@
 import { router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock3, Download, ShieldCheck } from 'lucide-react';
 import { digitalPurchaseClass } from './digital-purchase-style';
 
-export type GatewayView = { method: string; available: boolean; status: string | null; payment_id: string | null; expires_at: string | null; qr: string | null; error: string | null; collection?: { bank?: string; holder?: string } };
+import { watchGatewayStatus, gatewayConnectionError, gatewayRetryMessage, type GatewayView } from '@/lib/gateway-status';
+export type { GatewayView } from '@/lib/gateway-status';
 
-export function GatewayPayment({ gateway: g, endpoint, product, amount }: { gateway: GatewayView; endpoint: string; product: string; amount: string }) {
-    const [busy, setBusy] = useState(false);
+export function GatewayPayment({ gateway, endpoint, product, amount }: { gateway: GatewayView; endpoint: string; product: string; amount: string }) {
+    const [g, setGateway] = useState(gateway);
+    const [checking, setChecking] = useState(false);
+    const [acting, setActing] = useState(false);
     const [error, setError] = useState('');
-    const [message, setMessage] = useState('');
+    const [watchVersion, restartWatcher] = useState(0);
     const [clock, setClock] = useState(Date.now());
+    const watcher = useRef<ReturnType<typeof watchGatewayStatus> | null>(null);
+    const cancelAction = useRef<(() => void) | null>(null);
+    const busy = checking || acting;
     const expired = g.status === 'EXPIRED' || (g.status === 'PENDING' && !!g.expires_at && new Date(g.expires_at).getTime() <= clock);
     const generating = g.status === 'uncertain' || g.status === 'creating';
-    const failed = g.status === 'failed' || (!!g.error && !g.qr && g.status !== 'EXPIRED') || (!expired && !generating && !g.qr && g.status === 'PENDING');
+    const failed = g.status === 'failed' || (!expired && !generating && !g.qr && g.status === 'PENDING');
     useEffect(() => {
-        if (g.method !== 'cobrafacil') return;
-        let stopped = false;
-        const timer = window.setInterval(async () => {
-            setClock(Date.now());
-            if (document.hidden) return;
-            try {
-                const response = await fetch(endpoint, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
-                if (!response.ok) return;
-                const data = await response.json();
-                if (!stopped && (data.paid || JSON.stringify(data.gateway) !== JSON.stringify(g))) router.reload({ only: ['order','gateway','validation','guest','beneficiary','canCollect'] });
-            } catch { /* The durable server recovery continues while the browser is offline. */ }
-        }, 6000);
-        return () => { stopped = true; window.clearInterval(timer); };
-    }, [endpoint, g]);
+        setGateway(gateway); setChecking(false); setClock(Date.now());
+        if (gateway.method !== 'cobrafacil') return;
+        const status = watchGatewayStatus({ endpoint, initial: gateway, onChecking: setChecking, onError: setError,
+            onResult: data => {
+                setGateway(data.gateway); setClock(Date.now());
+                if (data.paid || data.gateway.method !== gateway.method) router.reload({ only: ['order', 'gateway', 'validation', 'guest', 'beneficiary', 'canCollect'] });
+            },
+        });
+        watcher.current = status;
+        return () => { status.stop(); watcher.current = null; };
+    }, [endpoint, gateway, watchVersion]);
+    useEffect(() => () => cancelAction.current?.(), []);
     const act = (action: string) => {
         if (busy) return;
-        setBusy(true);
-        setError('');
-        router.post(endpoint, { action }, { preserveScroll: true, onError: errors => setError(Object.values(errors).join(' ')), onFinish: () => setBusy(false) });
+        watcher.current?.stop();
+        setActing(true); setError('');
+        const deadline = window.setTimeout(() => { cancelAction.current?.(); setActing(false); setError(gatewayConnectionError); }, 25000);
+        router.post(endpoint, { action }, { preserveScroll: true,
+            onCancelToken: token => { cancelAction.current = () => { window.clearTimeout(deadline); token.cancel(); }; },
+            onError: errors => setError(Object.values(errors).join(' ')),
+            onFinish: () => { window.clearTimeout(deadline); cancelAction.current = null; setActing(false); restartWatcher(v => v + 1); },
+        });
     };
-    async function checkPayment() {
-        if (busy) return;
-        setBusy(true); setError(''); setMessage('');
-        try {
-            // Reuse the same read-only check as automatic polling. Only the server confirms payment.
-            const response = await fetch(endpoint, { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
-            if (!response.ok) throw new Error('No pudimos consultar el pago. Inténtalo nuevamente.');
-            const data = await response.json();
-            if (data.paid || JSON.stringify(data.gateway) !== JSON.stringify(g)) router.reload({ only: ['order', 'gateway', 'validation', 'guest', 'beneficiary', 'canCollect'] });
-            else setMessage('Aún esperamos la confirmación del banco. Actualizaremos tu orden automáticamente.');
-        } catch { setError('No pudimos consultar el pago. Inténtalo nuevamente.'); }
-        finally { setBusy(false); }
-    }
     if (g.method !== 'cobrafacil') return g.available ? <button disabled={busy} onClick={() => act('cobrafacil')} className="mt-5 min-h-12 font-bold text-brand underline">PAGAR CON COBRAFÁCIL</button> : null;
     return <section className="mt-4" aria-label="Pago con QR" aria-live="polite">
         <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)] md:gap-8">
             <div>
-                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">Paga con este QR</h2>{g.qr && g.status === 'PENDING' && !expired && <p className="text-xs font-semibold text-brand">Esperando tu pago</p>}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">{g.status === 'PENDING' && !expired ? 'Esperando tu pago' : g.status === 'PAID' ? '¡Pago confirmado!' : 'Pago de tu orden'}</h2></div>
                 {g.qr && g.status === 'PENDING' && !expired ? <>
+                    <p className="mt-1 text-sm text-muted-foreground">Todavía no registramos un pago para esta orden</p>
                     <div className="mx-auto mt-2 w-fit max-w-full rounded-2xl border border-border bg-white p-2 shadow-sm"><img src={g.qr} alt={`QR exclusivo de esta orden · ${amount}`} width="340" height="340" className="mx-auto h-auto w-full max-w-[200px] min-[360px]:max-w-[248px] sm:max-w-[280px]" /></div>
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                        <button type="button" disabled={busy} onClick={() => void checkPayment()} className={digitalPurchaseClass + ' sm:w-full sm:min-w-0'}>{busy ? 'CONSULTANDO…' : 'YA PAGUÉ'}</button>
-                        <a download="jakawi-orden.png" href={g.qr} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-border bg-surface px-3 text-sm font-bold shadow-sm transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"><Download size={18} aria-hidden="true" />GUARDAR QR</a>
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+                        <a download="jakawi-orden.png" href={g.qr} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-bold shadow-sm transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"><Download size={18} aria-hidden="true" />GUARDAR QR</a>
+                        <button type="button" disabled={busy} onClick={() => void watcher.current?.check()} className="min-h-11 px-2 text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60">{checking ? 'Verificando…' : 'Verificar ahora'}</button>
                     </div>
-                    {message && <p role="status" className="mt-3 text-sm leading-relaxed text-muted-foreground">{message}</p>}
                 </> : <div className="mt-2 rounded-2xl border border-border bg-surface p-4 sm:p-5">
-                    <h3 className="font-bold">{failed ? 'No pudimos preparar tu QR' : expired ? 'El QR venció' : generating ? 'Estamos preparando tu QR' : g.status === 'CANCELLED' ? 'El QR fue cancelado' : 'Prepara tu pago'}</h3>
-                    <p className="mt-2 text-sm text-muted-foreground">{generating ? 'Estamos comprobando la generación del QR. Conservamos tu orden para evitar un segundo cobro.' : failed ? 'Conservamos tu orden. Reintenta para comprobar el QR sin duplicar el cobro.' : 'Genera un QR exclusivo por el importe de tu orden.'}</p>
-                    <button disabled={busy} onClick={() => act('generate')} className={digitalPurchaseClass + ' mt-4 sm:w-full sm:min-w-0'}>{busy ? 'Preparando…' : expired ? 'GENERAR NUEVO QR' : failed ? 'REINTENTAR QR' : 'GENERAR QR DE MI ORDEN'}</button>
+                    <h3 className="font-bold">{g.status === 'PAID' ? '¡Pago confirmado!' : failed ? 'No pudimos preparar tu QR' : expired ? 'El QR venció' : generating ? 'Estamos preparando tu QR' : g.status === 'CANCELLED' ? 'Este cobro fue cancelado' : 'Prepara tu pago'}</h3>
+                    <p className="mt-2 text-sm text-muted-foreground">{g.status === 'PAID' ? 'Estamos preparando tu acceso automáticamente.' : generating ? 'Estamos comprobando la generación del QR. Conservamos tu orden para evitar un segundo cobro.' : failed ? 'Conservamos tu orden. Reintenta para comprobar el QR sin duplicar el cobro.' : 'Genera un QR exclusivo por el importe de tu orden.'}</p>
+                    {g.status !== 'PAID' && <button disabled={busy} onClick={() => act('generate')} className={digitalPurchaseClass + ' mt-4 sm:w-full sm:min-w-0'}>{busy ? 'Preparando…' : expired ? 'GENERAR NUEVO QR' : failed ? 'REINTENTAR QR' : 'GENERAR QR DE MI ORDEN'}</button>}
                 </div>}
             </div>
             <div className="rounded-2xl border border-border/60 bg-surface p-4 sm:p-5">
@@ -73,7 +69,6 @@ export function GatewayPayment({ gateway: g, endpoint, product, amount }: { gate
                 <div className="mt-4 flex items-start gap-2 border-t border-border pt-4"><Clock3 size={18} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" /><p className="text-sm leading-relaxed text-muted-foreground">La confirmación es automática. Al confirmar el banco, tendrás acceso a {product} en Mi JAKAWI de la cuenta beneficiaria.</p></div>
             </div>
         </div>
-        {g.error && <p role="status" className="text-sm">{g.error}</p>}
-        {error && <p role="alert" className="text-sm">{error}</p>}
+        {(error || g.error) && <div role="alert" className="mt-3 text-sm"><p>{error || gatewayConnectionError}</p><p className="mt-1 text-muted-foreground">{gatewayRetryMessage}</p></div>}
     </section>;
 }

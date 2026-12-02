@@ -1,7 +1,8 @@
 @extends('membership-bank.customer-layout')
 @section('title','Activa tu membresía')
 @section('content')
-@if($metaBrowser)<script type="application/json" id="membership-meta-context">{!! json_encode($metaBrowser, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>@vite('resources/js/membership-checkout.ts')@endif
+@if($metaBrowser)<script type="application/json" id="membership-meta-context">{!! json_encode($metaBrowser, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>@endif
+@if($metaBrowser || ($gateway['method'] ?? '') === 'cobrafacil')@vite('resources/js/membership-checkout.ts')@endif
 @php($canPay = in_array($payment->status, ['awaiting_payment','rejected'],true))
 <section class="payment-intro"><p class="discovery-eyebrow text-brand">MEMBRESÍA JAKAWI</p><h1>Activa tu membresía</h1><p class="payment-subtitle">Tu próximo paso para vivir más tu ciudad.</p><div class="payment-price">Bs {{$payment->amount}} <span>BOB</span></div></section>
 @if(($gateway['method'] ?? '') !== 'cobrafacil' && ($gateway['available'] ?? false) && $payment->status==='awaiting_payment')<form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="cobrafacil"><button class="discovery-primary-action">PAGAR CON COBRAFÁCIL</button></form>@endif
@@ -10,7 +11,7 @@
 
 </div><section class="payment-card payment-operation" aria-live="polite">
 @if($payment->status==='approved')
-<div class="payment-state payment-state-success"><span class="payment-state-icon" aria-hidden="true">✓</span><p class="discovery-eyebrow">Pago confirmado</p><h2>{{$active?'Tu membresía está activa':'Tu pago está conciliado'}}</h2><p>{{$active?'Ya puedes disfrutar de tu membresía. Encuentra tus beneficios en Mi JAKAWI.':'Consulta el estado actual de tu membresía en Mi JAKAWI.'}}</p><a href="/mi-jakawi" class="discovery-primary-action">Ir a Mi JAKAWI →</a></div>
+<div class="payment-state payment-state-success"><span class="payment-state-icon" aria-hidden="true">✓</span><p class="discovery-eyebrow">{{($gateway['method'] ?? '') === 'cobrafacil' ? '¡Pago confirmado!' : 'Pago confirmado'}}</p><h2>{{$active?'Tu membresía está activa':'Tu pago está conciliado'}}</h2><p>{{$active?'Ya puedes disfrutar de tu membresía. Encuentra tus beneficios en Mi JAKAWI.':'Consulta el estado actual de tu membresía en Mi JAKAWI.'}}</p><a href="/mi-jakawi" class="discovery-primary-action">Ir a Mi JAKAWI →</a></div>
 @if(($gateway['available'] ?? false) && $payment->membership?->type === 'standard')<form method="post" action="/membresia/checkout/renovar">@csrf<button class="discovery-secondary-action">RENOVAR MI MEMBRESÍA</button></form>@endif
 @elseif(($gateway['method'] ?? '') === 'cobrafacil')
 @include('membership-bank.gateway')
