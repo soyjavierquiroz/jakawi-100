@@ -108,6 +108,15 @@ no existe YA PAGUÉ para CobraFácil. PENDING conserva el QR y muestra Esperando
 pago sin otorgar derechos. Los errores técnicos conservan el pedido y reintentan.
 El siguiente paso de una compra confirmada se carga por la lógica actual.
 
+El primer `payment.success` persiste `status=pending` explícitamente antes de
+despachar `ProcessGatewayEvent` a database/membership-notifications. No se depende
+de que Eloquent recargue el default de PostgreSQL para despachar la primera entrega.
+El mismo despacho inmediato sirve a la recuperación por /status; los duplicados
+mantienen el digest y la aprobación transaccional existentes. `paidAt` se interpreta
+en Bolivia y se normaliza a UTC al persistir nuevos pagos, sin reescribir históricos.
+Al volver a la pestaña se consulta inmediatamente, manteniendo una sola petición.
+Incidente JK-000015 y medición aislada: `artifacts/cobrafacil-webhook-instant/REPORT.md`.
+
 Nunca se reintenta automáticamente una generación de resultado incierto.
 El intento se guarda antes de enviar el POST. Una pérdida sin paymentId bloquea
 nuevos cobros hasta la vigencia fija de 30 minutos más 5 de margen; permite entonces

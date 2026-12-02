@@ -240,6 +240,22 @@ class CobraFacilTest extends TestCase
     private function process(GatewayEvent $e): void { (new ProcessGatewayEvent($e->id))->handle(); }
     private function clearRate(): void { foreach (['next','calls'] as $key) Cache::forget('cobrafacil:api:'.hash('sha256',config('cobrafacil.api_key')).':'.$key); }
 
+    public function test_first_webhook_persists_and_dispatches_without_waiting_for_recovery(): void
+    {
+        $o = $this->order(); $g = $this->generate($o);
+        $raw = json_encode(['event'=>'payment.success', 'data'=>$this->data($g)]);
+        $this->call('POST', '/payments/cobrafacil/webhook', [], [], [], [
+            'CONTENT_TYPE'=>'application/json', 'HTTP_X_GATEWAY_SIGNATURE'=>hash_hmac('sha256', $raw, 'sk_QA_ONLY'),
+        ], $raw)->assertOk();
+        $event = GatewayEvent::sole();
+        $this->assertSame('pending', $event->status);
+        Queue::assertPushedOn('membership-notifications', ProcessGatewayEvent::class, fn ($job) =>
+            $job->eventId === $event->id && $job->connection === 'database');
+        $this->process($event);
+        $this->assertSame(\Carbon\Carbon::parse(json_decode($raw, true)['data']['paidAt'], 'America/La_Paz')->utc()->toIso8601String(), $g->fresh()->paid_at->toIso8601String());
+        $this->assertSame('confirmed', $o->fresh()->status);
+    }
+
     public function test_exact_signature_backend_member_price_and_single_use_idempotent_generation(): void
     {
         $o=$this->order(true); $g=$this->generate($o); $again=$this->generate($o);
@@ -277,6 +293,7 @@ class CobraFacilTest extends TestCase
     {
         $o=$this->order();$g=$this->generate($o);$this->states[$g->payment_id]='PAID';$this->clearRate();
         app(GatewayCheckout::class)->refresh($g,true);$this->assertDatabaseCount('gateway_events',1);$this->process(GatewayEvent::sole());$this->assertSame('confirmed',$o->fresh()->status);
+        Queue::assertPushedOn('membership-notifications', ProcessGatewayEvent::class);
         $r=end($this->sent);$this->assertSame('',$r->body());$this->assertSame(hash_hmac('sha256',$r->header('X-Timestamp')[0],'sk_QA_ONLY'),$r->header('X-Signature')[0]);
     }
     public function test_expired_qr_is_checked_before_regeneration_for_same_order(): void

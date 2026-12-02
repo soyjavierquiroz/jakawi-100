@@ -41,7 +41,7 @@ class ProcessGatewayEvent implements ShouldQueue
                 if (! $g) throw new \RuntimeException('Gateway payment identifier not yet registered');
                 app(GatewayCheckout::class)->validate($g, $data);
                 if (empty($data['paidAt']) || ! is_string($data['paidAt'])) throw new CobraFacilException('missing_paid_at');
-                try { $paidAt = Carbon::parse($data['paidAt'], 'America/La_Paz'); }
+                try { $paidAt = Carbon::parse($data['paidAt'], 'America/La_Paz')->utc(); }
                 catch (\Throwable) { throw new CobraFacilException('invalid_paid_at'); }
                 if ($paidAt->lt($g->created_at->copy()->subMinutes(5)) || $paidAt->gt(now()->addMinutes(5))) throw new CobraFacilException('invalid_paid_at');
                 $reference = $data['bankTransactionId'] ?? null;

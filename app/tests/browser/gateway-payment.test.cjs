@@ -61,7 +61,7 @@ function html(d) {
             const f = path.join(root, u.pathname); if (fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ path: f });
             return r.abort();
         });
-        await p.clock.install(); await p.clock.pauseAt(new Date());
+        await p.clock.install({ time: 0 }); await p.clock.pauseAt(60000);
         await p.goto('https://jakawi.com' + orderPath, { waitUntil: 'domcontentloaded' });
         await p.getByRole('heading', { name: '¡Tu orden está lista!', exact: true }).waitFor();
         const tick = async ms => { await p.clock.runFor(ms); await p.waitForTimeout(100); };
@@ -73,7 +73,7 @@ function html(d) {
         } else {
             assert.equal(await p.getByRole('button', { name: 'YA PAGUÉ', exact: true }).count(), 0);
             assert(await p.getByRole('heading', { name: 'Esperando tu pago', exact: true }).isVisible());
-            assert(await p.getByText('Todavía no registramos un pago para esta orden', { exact: true }).isVisible());
+            assert(await p.getByText('Detectaremos automáticamente la confirmación de tu banco.', { exact: true }).isVisible());
             if (scenario === 'pending') {
                 await verify().click(); await verify().waitFor(); assert.equal(requests, 1); assert(await verify().isEnabled());
                 assert(await p.getByRole('img', { name: /QR exclusivo de esta orden/ }).isVisible());

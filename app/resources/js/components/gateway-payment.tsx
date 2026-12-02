@@ -49,7 +49,7 @@ export function GatewayPayment({ gateway, endpoint, product, amount }: { gateway
             <div>
                 <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-bold">{g.status === 'PENDING' && !expired ? 'Esperando tu pago' : g.status === 'PAID' ? '¡Pago confirmado!' : 'Pago de tu orden'}</h2></div>
                 {g.qr && g.status === 'PENDING' && !expired ? <>
-                    <p className="mt-1 text-sm text-muted-foreground">Todavía no registramos un pago para esta orden</p>
+                    <p className="mt-1 text-sm text-muted-foreground">Detectaremos automáticamente la confirmación de tu banco.</p>
                     <div className="mx-auto mt-2 w-fit max-w-full rounded-2xl border border-border bg-white p-2 shadow-sm"><img src={g.qr} alt={`QR exclusivo de esta orden · ${amount}`} width="340" height="340" className="mx-auto h-auto w-full max-w-[200px] min-[360px]:max-w-[248px] sm:max-w-[280px]" /></div>
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
                         <a download="jakawi-orden.png" href={g.qr} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-bold shadow-sm transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"><Download size={18} aria-hidden="true" />GUARDAR QR</a>

@@ -157,7 +157,9 @@ class GatewayCheckout
 
     public function record(string $raw, string $source, string $paymentId): GatewayEvent
     {
-        $event = GatewayEvent::firstOrCreate(['digest'=>hash('sha256', $source.'|'.$raw)], ['payload'=>$raw, 'source'=>$source, 'payment_id'=>$paymentId]);
+        // Hydrate pending explicitly: database defaults are not present on a new
+        // Eloquent instance, so the first delivery must not skip its dispatch.
+        $event = GatewayEvent::firstOrCreate(['digest'=>hash('sha256', $source.'|'.$raw)], ['payload'=>$raw, 'source'=>$source, 'payment_id'=>$paymentId, 'status'=>'pending']);
         if ($event->status === 'pending') {
             try { ProcessGatewayEvent::dispatch($event->id)->afterCommit(); } catch (\Throwable) { /* Scheduler retries the durable inbox. */ }
         }

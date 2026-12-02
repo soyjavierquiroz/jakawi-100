@@ -15,7 +15,7 @@ export function watchGatewayStatus({ endpoint, initial, onResult, onChecking, on
     onError: (message: string) => void;
 }) {
     let current = initial, paid = initial.status === 'PAID', stopped = false, pending = false;
-    let lastStarted = 0;
+    let lastStarted = 0, revalidate = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cancel: (() => void) | undefined;
     const active = () => !stopped && !document.hidden && current.method === 'cobrafacil' && !paid && !terminal(current);
@@ -23,10 +23,10 @@ export function watchGatewayStatus({ endpoint, initial, onResult, onChecking, on
         clearTimeout(timer);
         if (active()) timer = setTimeout(() => void check(), delay);
     }
-    async function check() {
+    async function check(immediate = false) {
         if (!active() || pending) return;
         const remaining = interval - (Date.now() - lastStarted);
-        if (remaining > 0) { schedule(remaining); return; }
+        if (!immediate && remaining > 0) { schedule(remaining); return; }
         clearTimeout(timer);
         pending = true; lastStarted = Date.now(); onChecking(true);
         const controller = new AbortController();
@@ -54,11 +54,20 @@ export function watchGatewayStatus({ endpoint, initial, onResult, onChecking, on
             if (!stopped && !document.hidden) onError(gatewayConnectionError);
         } finally {
             clearTimeout(deadline); cancel = undefined; pending = false;
-            if (!stopped) { onChecking(false); schedule(); }
+            if (!stopped) {
+                onChecking(false);
+                if (revalidate && active()) { revalidate = false; void check(true); }
+                else { revalidate = false; schedule(); }
+            }
         }
     }
     const pause = () => { clearTimeout(timer); cancel?.(); };
-    const resume = (event?: PageTransitionEvent) => { if ((!event || event.persisted) && active()) void check(); };
+    const resume = (event?: PageTransitionEvent) => {
+        if ((!event || event.persisted) && active()) {
+            if (pending) revalidate = true;
+            else void check(true);
+        }
+    };
     const visibility = () => { if (document.hidden) pause(); else resume(); };
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', pause);
