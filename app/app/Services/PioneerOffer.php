@@ -45,6 +45,7 @@ class PioneerOffer
     public function selected(Request $request): bool
     {
         $choice = $request->input('offer', $request->query('oferta'));
+        abort_unless($choice === null || in_array($choice, ['standard', 'pioneer'], true), 422, 'Selecciona una oferta válida.');
         if ($choice === 'standard') return false;
         if ($choice === 'pioneer') return true;
         return $this->current()['enabled'];

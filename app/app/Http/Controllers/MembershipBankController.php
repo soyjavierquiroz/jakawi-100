@@ -31,12 +31,14 @@ class MembershipBankController extends Controller
         $payment = $guests->current($request);
         if (!$payment && $request->user()) {
             $payment = MembershipBankPayment::where('user_id', $request->user()->id)
+                ->where('origin', 'COM')->forOffer(app(\App\Services\PioneerOffer::class)->selected($request))
                 ->whereIn('status', ['awaiting_payment', 'PAYMENT_REPORTED', 'under_review', 'rejected'])->oldest('id')->first();
         }
         if ($payment?->status === 'approved' && !$request->filled('orden')) $payment = null;
         if (!$payment || ($payment->payment_provider ?? 'manual') === 'manual') {
             $pioneer = app(\App\Services\PioneerOffer::class);
-            $offer = $pioneer->selected($request) ? $pioneer->current() : app(\App\Services\MembershipOffer::class)->current();
+            $selectedPioneer = $payment ? $pioneer->isPioneer($payment->purchase_terms ?? []) : $pioneer->selected($request);
+            $offer = $selectedPioneer ? $pioneer->current() : app(\App\Services\MembershipOffer::class)->current();
             return response()->view('membership-bank.guest', ['offer' => $offer,
                 'buyer' => $request->user(), 'pendingManual' => $payment,
                 'automaticReady' => app(\App\Payments\CobraFacil::class)->ready()])->header('Cache-Control', 'private, no-store');

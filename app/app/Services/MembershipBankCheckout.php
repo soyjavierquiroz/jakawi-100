@@ -31,11 +31,11 @@ class MembershipBankCheckout
         return DB::transaction(function () use ($user, $renew, $pioneer) {
             $user = User::lockForUpdate()->findOrFail($user->id);
             if (!$renew && $user->hasActiveMembership()) {
-                $previous = MembershipBankPayment::where('user_id', $user->id)->where('status', 'approved')->latest('id')->first();
+                $previous = MembershipBankPayment::where('user_id', $user->id)->where('origin', 'COM')->forOffer($pioneer && !$renew)->where('status', 'approved')->latest('id')->first();
                 if ($previous) return $previous;
                 throw ValidationException::withMessages(['payment' => 'Tu membresía ya está activa.']);
             }
-            $payment = MembershipBankPayment::where('user_id', $user->id)->whereIn('status', ['awaiting_payment', 'PAYMENT_REPORTED', 'under_review', 'rejected'])->first();
+            $payment = MembershipBankPayment::where('user_id', $user->id)->where('origin', 'COM')->forOffer($pioneer && !$renew)->whereIn('status', ['awaiting_payment', 'PAYMENT_REPORTED', 'under_review', 'rejected'])->oldest('id')->first();
             if ($payment) {
                 return $payment;
             }

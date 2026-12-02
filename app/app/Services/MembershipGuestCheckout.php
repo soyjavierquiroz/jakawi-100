@@ -17,6 +17,12 @@ class MembershipGuestCheckout
         $payment = MembershipBankPayment::where('reference', $reference)->where('origin', 'COM')->first();
         if (!$payment) return null;
         $this->authorize($request, $payment);
+        $offers = app(PioneerOffer::class);
+        if (!$request->filled('orden') || $request->has('offer') || $request->has('oferta')) {
+            $matches = $offers->isPioneer($payment->purchase_terms ?? []) === $offers->selected($request);
+            abort_if($request->filled('orden') && !$matches, 409, 'Esta orden pertenece a otra oferta. Abre la orden sin cambiar su oferta o inicia la compra desde /membresia/checkout?oferta=pioneer o ?oferta=standard.');
+            if (!$matches) return null;
+        }
         return $payment;
     }
 
@@ -66,11 +72,13 @@ class MembershipGuestCheckout
             $data = $request->validate(['name' => 'required|string|max:120', 'email' => 'required|email:rfc|max:254',
                 'price' => 'prohibited', 'amount' => 'prohibited', 'user_id' => 'prohibited']);
             abort_unless(app(\App\Payments\CobraFacil::class)->ready(), 422, 'El pago automático no está disponible. Vuelve a intentarlo en un momento.');
-            $key = hash_hmac('sha256', 'membership|'.$request->session()->getId(), config('app.key'));
-            $payment = DB::transaction(function () use ($request, $data, $key) {
-                DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['membership-checkout:'.$key]);
-                if ($existing = MembershipBankPayment::where('checkout_key', $key)->first()) return $existing;
-                $offer = app(PioneerOffer::class)->selected($request) ? app(PioneerOffer::class)->terms() : app(MembershipOffer::class)->terms();
+            $pioneer = app(PioneerOffer::class)->selected($request);
+            $legacyKey = hash_hmac('sha256', 'membership|'.$request->session()->getId(), config('app.key'));
+            $key = hash_hmac('sha256', 'membership|'.$request->session()->getId().'|'.($pioneer ? PioneerOffer::PRODUCT : 'jakawi_annual'), config('app.key'));
+            $payment = DB::transaction(function () use ($request, $data, $key, $legacyKey, $pioneer) {
+                DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['membership-checkout:'.$legacyKey]);
+                if ($existing = MembershipBankPayment::whereIn('checkout_key', [$key, $legacyKey])->forOffer($pioneer)->first()) return $existing;
+                $offer = $pioneer ? app(PioneerOffer::class)->terms() : app(MembershipOffer::class)->terms();
                 $p = MembershipBankPayment::create(['reference' => (string) Str::uuid(), 'checkout_key' => $key,
                     'origin' => 'COM', 'user_id' => null, 'buyer_name' => trim($data['name']), 'buyer_email' => mb_strtolower(trim($data['email'])),
                     'status' => 'awaiting_payment', 'payment_provider' => 'cobrafacil', 'amount' => $offer['amount'],

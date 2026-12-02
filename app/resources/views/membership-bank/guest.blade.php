@@ -24,7 +24,7 @@
 <button class="discovery-primary-action">GENERAR ORDEN DE PAGO</button>
 <p class="payment-small">Recibirás un QR exclusivo de CobraFácil. Tu membresía se activará automáticamente al confirmar el pago.</p>
 </form>
-@if(!$buyer)<a href="/membresia/checkout/login" class="payment-text-link">Ya tengo cuenta · Ingresar</a>@endif
+@if(!$buyer)<a href="/membresia/checkout/login?oferta=standard" class="payment-text-link">Ya tengo cuenta · Ingresar</a>@endif
 @endif
 </section></div></div>
 @include('membership-bank.premium-style')

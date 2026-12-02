@@ -2,7 +2,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\{ProcessGatewayEvent, SendPurchaseAccess};
-use App\Models\{AppSetting, DigitalAccessGrant, DigitalGift, DigitalProduct, GatewayPayment, Membership, MembershipBankPayment, Partner, User};
+use App\Models\{AppSetting, DigitalAccessGrant, DigitalGift, DigitalProduct, GatewayEvent, GatewayPayment, Membership, MembershipBankPayment, Partner, User};
 use App\Notifications\PurchaseAccessReady;
 use App\Payments\CobraFacil;
 use App\Services\{DigitalGifts, GatewayCheckout, MembershipOffer, MembershipService, MembershipStatus, PioneerOffer};
@@ -21,6 +21,7 @@ class PioneerLaunchOfferTest extends TestCase
         config(['jakawi.prelaunch_mode'=>false, 'jakawi.membership.official_launch_date'=>null, 'digital_gifts.enabled'=>false,
             'cobrafacil.enabled'=>true,'cobrafacil.api_key'=>'qa','cobrafacil.secret'=>'qa-only-secret','cobrafacil.account'=>'123','cobrafacil.holder'=>'QA']);
         Notification::fake(); Queue::fake(); Storage::fake('digital-private');
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
         Cache::forever(app(CobraFacil::class)->verificationKey(),true);
         Http::preventStrayRequests();
         Http::fake(['https://api.cobrafacil.click/api/v1/payments/generate-qr'=>function($r){
@@ -44,8 +45,10 @@ class PioneerLaunchOfferTest extends TestCase
     private function pay(MembershipBankPayment $order): void
     {
         $g=app(GatewayCheckout::class)->latest($order);
-        $event=app(GatewayCheckout::class)->record(json_encode(['event'=>'payment.success','data'=>['paymentId'=>$g->payment_id,'orderId'=>$g->order_key,
-            'amount'=>$g->amount,'currency'=>'BOB','paidAt'=>now()->toIso8601String(),'bankTransactionId'=>'TX-'.$g->id]]),'webhook',$g->payment_id);
+        $raw=json_encode(['event'=>'payment.success','data'=>['paymentId'=>$g->payment_id,'orderId'=>$g->order_key,
+            'amount'=>$g->amount,'currency'=>'BOB','paidAt'=>now()->toIso8601String(),'bankTransactionId'=>'TX-'.$g->id]]);
+        $this->call('POST','/payments/cobrafacil/webhook',[],[],[],['CONTENT_TYPE'=>'application/json','HTTP_X_GATEWAY_SIGNATURE'=>hash_hmac('sha256',$raw,'qa-only-secret')],$raw)->assertOk();
+        $event=GatewayEvent::latest('id')->firstOrFail();
         (new ProcessGatewayEvent($event->id))->handle();
         $this->assertSame('processed',$event->fresh()->status,$event->fresh()->error_code??'');
         (new ProcessGatewayEvent($event->id))->handle();
@@ -127,5 +130,95 @@ class PioneerLaunchOfferTest extends TestCase
         $this->get('/api/membresia/oferta')->assertJsonPath('duration_months',12)->assertJsonPath('amount','100.00');
         config(['jakawi.membership.official_launch_date'=>now('America/La_Paz')->toDateString()]);
         $this->assertFalse(app(PioneerOffer::class)->current()['enabled']);
+    }
+
+    private function fixture(string $name, $response): void
+    {
+        if ($dir = getenv('PIONEER_QA_DIR')) file_put_contents($dir.'/'.$name.'.html', $response->getContent());
+    }
+    public function test_guest_switching_offers_never_reuses_other_terms_or_duplicates_legacy_orders(): void
+    {
+        $this->withSession([])->withCookie(config('session.cookie'),session()->getId());
+        $this->post('/membresia/checkout',['name'=>'Standard QA','email'=>'standard@qa.invalid','offer'=>'standard'])->assertRedirect();
+        $standard=MembershipBankPayment::sole();
+        // Reproduce the pre-fix session-only idempotency key.
+        $standard->update(['checkout_key'=>hash_hmac('sha256','membership|'.session()->getId(),config('app.key'))]);
+        $before=$standard->fresh()->getAttributes();
+        $this->get('/membresia/checkout?oferta=pioneer')->assertOk()->assertSee('1 PRODUCTO DIGITAL GRATIS')->assertDontSee('12 meses de beneficios');
+        $pioneer=$this->buy();
+        $this->assertNotSame($standard->id,$pioneer->id);
+        $this->assertSame(PioneerOffer::PRODUCT,$pioneer->purchase_terms['product_key']);
+        $this->get('/membresia/checkout?oferta=standard')->assertSee('12 meses de beneficios')->assertDontSee('1 PRODUCTO DIGITAL GRATIS')->assertDontSee('30%')->assertDontSee('HASTA 50%');
+        foreach (['standard','pioneer','pioneer','standard'] as $offer) {
+            $this->post('/membresia/checkout',['name'=>'QA','email'=>'qa@qa.invalid','offer'=>$offer])->assertRedirect('/membresia/checkout?orden='.($offer==='pioneer'?$pioneer:$standard)->reference);
+        }
+        $this->get('/membresia/checkout?orden='.$standard->reference.'&oferta=pioneer')->assertStatus(409);
+        $this->post('/membresia/checkout?orden='.$pioneer->reference,['offer'=>'standard'])->assertStatus(409);
+        $this->assertSame($before,$standard->fresh()->getAttributes());
+        $this->assertDatabaseCount('membership_bank_payments',2);$this->assertDatabaseCount('gateway_payments',2);
+        $this->pay($standard);$this->assertSame('standard',$standard->fresh()->membership->type);
+        $this->pay($pioneer);$this->assertSame('pioneer',$pioneer->fresh()->membership->type);
+        $this->assertDatabaseCount('pioneer_entitlements',1);$this->assertDatabaseCount('digital_gifts',1);
+    }
+    public function test_authenticated_pending_orders_are_isolated_in_both_directions(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->post('/membresia/checkout',['offer'=>'standard'])->assertRedirect();$standard=MembershipBankPayment::sole();$before=$standard->getAttributes();
+        $this->get('/membresia/checkout?oferta=pioneer')->assertSee('1 PRODUCTO DIGITAL GRATIS')->assertDontSee('12 meses de beneficios');
+        $this->post('/membresia/checkout',['offer'=>'pioneer'])->assertRedirect();$pioneer=MembershipBankPayment::latest('id')->first();
+        $this->get('/membresia/checkout?oferta=standard')->assertSee('12 meses de beneficios')->assertDontSee('30%');
+        $this->post('/membresia/checkout',['offer'=>'pioneer'])->assertRedirect('/membresia/checkout?orden='.$pioneer->reference);
+        $this->post('/membresia/checkout',['offer'=>'standard'])->assertRedirect('/membresia/checkout?orden='.$standard->reference);
+        $this->assertDatabaseCount('membership_bank_payments',2);$this->assertSame($before,$standard->fresh()->getAttributes());
+        $this->pay($pioneer);$this->assertSame('pioneer',$pioneer->fresh()->membership->type);
+    }
+    public function test_old_manual_standard_order_is_preserved_without_blocking_pioneer_purchase(): void
+    {
+        $user=User::factory()->create();$this->actingAs($user);
+        $old=MembershipBankPayment::create(['user_id'=>$user->id,'origin'=>'COM','reference'=>(string)\Illuminate\Support\Str::uuid(),'checkout_event_id'=>(string)\Illuminate\Support\Str::uuid(),'checkout_at'=>now(),'amount'=>'100.00','status'=>'awaiting_payment','purchase_terms'=>['duration_days'=>365,'currency'=>'BOB']]);
+        $before=$old->fresh()->getAttributes();
+        $this->withSession(['membership.checkout_reference'=>$old->reference])->get('/membresia/checkout?oferta=pioneer')->assertSee('QUIERO SER PIONERO')->assertDontSee('CONSULTAR MI ORDEN ANTERIOR');
+        $this->post('/membresia/checkout',['offer'=>'pioneer'])->assertRedirect();
+        $this->assertDatabaseCount('membership_bank_payments',2);$this->assertSame($before,$old->fresh()->getAttributes());
+        $this->get('/membresia/checkout?orden='.$old->reference)->assertSee('CONSULTAR MI ORDEN ANTERIOR')->assertDontSee('1 PRODUCTO DIGITAL GRATIS');
+    }
+    public function test_selected_offer_survives_login_and_closed_pioneer_never_falls_back_to_standard(): void
+    {
+        foreach (['standard','pioneer'] as $offer) {
+            $this->get('/membresia/checkout/login?oferta='.$offer)->assertRedirect('/login');
+            $this->assertSame('/membresia/checkout?oferta='.$offer,session('purchase.auth_return'));
+        }
+        AppSetting::where('key',PioneerOffer::KEY)->update(['value'=>json_encode(['enabled'=>false,'amount'=>'100.00'])]);
+        $this->get('/membresia/checkout?oferta=pioneer')->assertSee('La oferta Pionero está cerrada.')->assertDontSee('GENERAR ORDEN DE PAGO');
+        $this->post('/membresia/checkout',['offer'=>'pioneer','name'=>'QA','email'=>'closed@qa.invalid'])->assertStatus(422);
+        $this->assertDatabaseCount('membership_bank_payments',0);
+    }
+    public function test_order_snapshot_drives_premium_checkout_and_qr_recovery_keeps_one_order(): void
+    {
+        AppSetting::where('key',PioneerOffer::KEY)->update(['value'=>json_encode(['enabled'=>true,'amount'=>'125.50'])]);
+        $order=$this->buy();
+        AppSetting::where('key',PioneerOffer::KEY)->update(['value'=>json_encode(['enabled'=>false,'amount'=>'200.00'])]);
+        $page=$this->get('/membresia/checkout?orden='.$order->reference)->assertOk()->assertSee('125,50')->assertDontSee('200,00')->assertSee('15 MESES DE MEMBRESÍA')->assertSee('Bs 49')->assertSee('INSIGNIA PIONERO DE POR VIDA')->assertSee('30%')->assertSee('HASTA 50%')->assertSee('COMPLETA TU PAGO Y ASEGURA TU CONDICIÓN PIONERO')->assertSee('QR dinámico CobraFácil')->assertSee('Sin comprobantes')->assertDontSee('Ya pagué');
+        $this->fixture('pending',$page);
+        $gateway=app(GatewayCheckout::class)->latest($order);
+        $gateway->update(['status'=>'EXPIRED','qr_image'=>null]);
+        $this->fixture('expired',$this->get('/membresia/checkout?orden='.$order->reference)->assertSee('GENERAR NUEVO QR'));
+        $this->post('/membresia/checkout/'.$order->id.'/pago',['action'=>'generate'])->assertRedirect();
+        $this->post('/membresia/checkout/'.$order->id.'/pago',['action'=>'generate'])->assertRedirect();
+        $this->assertDatabaseCount('membership_bank_payments',1);$this->assertDatabaseCount('gateway_payments',2);
+        $gateway=app(GatewayCheckout::class)->latest($order);$gateway->update(['status'=>'failed','qr_image'=>null,'error_code'=>'unavailable']);
+        $this->fixture('error',$this->get('/membresia/checkout?orden='.$order->reference)->assertSee('No pudimos generar tu QR. Reintenta.')->assertSee('REINTENTAR'));
+        $gateway->update(['status'=>'PENDING','error_code'=>null]);
+        $this->pay($order);
+        $this->get('/membresia/checkout/'.$order->id.'/pago')->assertJsonPath('paid',true)->assertJsonPath('gateway.status','PAID');
+        $this->fixture('paid',$this->get('/membresia/checkout?orden='.$order->reference)->assertSee('¡BIENVENIDO A JAKAWI PIONERO!')->assertSee('ELEGIR MI PRODUCTO DIGITAL')->assertDontSee('<figure class="payment-qr">',false));
+        config(['jakawi.membership.official_launch_date'=>'2027-01-31']);
+        $this->assertSame('2028-04-30',$order->fresh()->membership->effectiveEndsAt()->timezone('America/La_Paz')->toDateString());
+        $rights=app(PioneerOffer::class)->entitlement($order->fresh()->user);
+        $this->assertSame($order->purchase_terms,json_decode($rights->terms,true));
+        $this->flushSession();
+        $this->post('/membresia/checkout',['offer'=>'standard','name'=>'Standard QA','email'=>'standard-visual@qa.invalid'])->assertRedirect();
+        $standard=MembershipBankPayment::latest('id')->first();
+        $this->fixture('standard',$this->get('/membresia/checkout?orden='.$standard->reference)->assertSee('12 meses de beneficios')->assertDontSee('15 MESES')->assertDontSee('Bs 49')->assertDontSee('30%')->assertDontSee('HASTA 50%'));
     }
 }

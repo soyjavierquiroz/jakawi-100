@@ -376,7 +376,8 @@ Route::post('/media/uploads', [\App\Http\Controllers\MediaUploadController::clas
 Route::get('/membresia/checkout/login', function (\Illuminate\Http\Request $request) {
     $payment = app(\App\Services\MembershipGuestCheckout::class)->current($request);
     $path = $payment?->status === 'approved' && app(\App\Services\PioneerOffer::class)->isPioneer($payment->purchase_terms ?? [])
-        ? \App\Services\PioneerOffer::GIFT_URL : '/membresia/checkout'.($payment ? '?orden='.$payment->reference : '');
+        ? \App\Services\PioneerOffer::GIFT_URL : '/membresia/checkout'.($payment ? '?orden='.$payment->reference
+            : '?oferta='.(app(\App\Services\PioneerOffer::class)->selected($request) ? 'pioneer' : 'standard'));
     $request->session()->put('purchase.auth_return', $path);
     $request->session()->put('url.intended', url($path));
     return redirect('/login');

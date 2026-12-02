@@ -21,13 +21,14 @@ if (gatewayData?.textContent) {
             if (data.paid || data.gateway.status === 'PAID') { title.textContent = '¡Pago confirmado!'; location.reload(); return; }
             if (data.gateway.method !== 'cobrafacil') { location.reload(); return; }
             const ended = ['EXPIRED', 'CANCELLED'].includes(data.gateway.status ?? '');
-            title.textContent = data.gateway.status === 'PENDING' ? 'Esperando tu pago' : data.gateway.status === 'EXPIRED' ? 'El QR venció' : data.gateway.status === 'CANCELLED' ? 'Este cobro fue cancelado' : 'Estamos preparando tu QR';
+            title.textContent = data.gateway.status === 'PENDING' ? 'Esperando tu pago' : data.gateway.status === 'EXPIRED' ? 'El QR venció' : data.gateway.status === 'CANCELLED' ? 'Este cobro fue cancelado' : data.gateway.status === 'failed' ? 'No pudimos generar tu QR. Reintenta.' : 'Estamos preparando tu QR';
             pending.hidden = data.gateway.status !== 'PENDING'; button.hidden = ended;
             if (ended) {
                 document.querySelectorAll<HTMLElement>('.payment-qr, .payment-download').forEach(el => { el.hidden = true; });
                 document.getElementById('gateway-recovery')!.hidden = false;
                 if (data.gateway.status === 'EXPIRED') document.querySelector('#gateway-recovery button')!.textContent = 'GENERAR NUEVO QR';
             } else if (data.gateway.qr !== gateway.qr) location.reload();
+            if (data.gateway.status === 'failed') document.getElementById('gateway-recovery')!.hidden = false;
         },
     });
     button.addEventListener('click', () => void status.check());
