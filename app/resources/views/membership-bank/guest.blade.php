@@ -1,17 +1,16 @@
 @extends('membership-bank.customer-layout')
-@section('title','Membresía anual JAKAWI CLUB')
+@section('title','Activa tu membresía JAKAWI CLUB')
 @section('content')
-<section class="payment-card membership-purchase" aria-labelledby="membership-title">
-<p class="discovery-eyebrow text-brand">MEMBRESÍA ANUAL JAKAWI CLUB</p>
-<h1 id="membership-title">12 meses de beneficios</h1>
-<div class="payment-price">Bs {{$offer['amount']}} <span>BOB / año</span></div>
+<div class="premium-checkout"><header class="pc-intro"><p class="discovery-eyebrow text-brand">MEMBRESÍA ANUAL JAKAWI CLUB</p><h1>Tu próximo año puede darte más.</h1><p>Precios de miembro, beneficios y nuevos planes por descubrir.</p></header><div class="pc-columns">
+<section class="pc-summary pc-guest-summary"><div class="pc-member-card"><div class="pc-card-top"><strong>JAKAWI CLUB</strong><span>ANUAL</span></div><p>MEMBRESÍA ANUAL JAKAWI CLUB</p><h2>12 meses de beneficios</h2><div class="pc-total"><span>Un solo pago · BOB</span><strong>Bs {{number_format((float)$offer['amount'], 2, ',', '.')}}</strong></div><p class="pc-annual-note">Un solo pago. 12 meses de membresía.</p></div><ul class="pc-guest-value"><li>Precios especiales en productos digitales seleccionados</li><li>Beneficios de partners según sus condiciones</li><li>Experiencias con acceso para miembros</li></ul><div class="pc-trust"><span aria-hidden="true">✓</span><div><strong>Una cuenta. Todo JAKAWI.</strong><p>Tu cuenta gratuita y tus compras se conservan.</p></div></div></section>
+<section class="pc-payment"><p class="discovery-eyebrow text-brand">EMPIEZA AQUÍ</p><h2 class="pc-form-title">Casi es tuya.</h2><p class="pc-form-note">Solo necesitamos los datos de quien disfrutará la membresía.</p>
 @if($pendingManual)
 <div class="payment-notice"><h2>Tienes una orden anterior</h2><p>Tu orden de pago manual se conserva con sus condiciones originales. Consúltala antes de iniciar otra compra.</p></div>
 <a class="discovery-primary-action" href="{{$pendingManual->origin === 'COM' ? route('membership.checkout.historical', $pendingManual->reference, false) : 'https://jakawi.club/activar'}}">CONSULTAR MI ORDEN ANTERIOR</a>
 @elseif(!$automaticReady)
 <p class="payment-notice" role="status">El pago automático no está disponible en este momento. Vuelve a intentarlo en unos minutos.</p>
 @else
-<form method="post" action="/membresia/checkout" class="payment-guest-form">@csrf
+<form method="post" action="/membresia/checkout" class="pc-guest-form payment-guest-form">@csrf
 @if($buyer)
 <div><p class="payment-small">Tu membresía será para</p><p><strong>{{$buyer->name}}</strong><br>{{$buyer->email}}</p></div>
 @else
@@ -24,7 +23,7 @@
 </form>
 @if(!$buyer)<a href="/membresia/checkout/login" class="payment-text-link">Ya tengo cuenta · Ingresar</a>@endif
 @endif
-</section>
-<style>.membership-checkout .payment-main{max-width:42rem;padding-top:24px;padding-bottom:32px}.membership-purchase h1{font-size:clamp(1.6rem,4vw,2.1rem);line-height:1.2;margin-top:10px}.membership-purchase .payment-price{margin:16px 0 24px}.payment-guest-form{display:grid;gap:16px}.payment-guest-form label{display:grid;gap:6px;font-weight:600}.payment-guest-form input{width:100%;min-height:3rem;border:1px solid var(--border);border-radius:.75rem;padding:.75rem 1rem;background:var(--background);color:var(--foreground);font:inherit}.payment-guest-form button,.membership-purchase>.discovery-primary-action{width:100%}.membership-purchase .payment-text-link{display:inline-block;margin-top:16px}</style>
+</section></div></div>
+@include('membership-bank.premium-style')
 <script>document.querySelector('.payment-guest-form')?.addEventListener('submit',function(){this.querySelector('button').disabled=true;});</script>
 @endsection

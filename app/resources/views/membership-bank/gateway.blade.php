@@ -1,17 +1,18 @@
-<div class="payment-state" aria-live="polite">
-<h2 id="gateway-title">{{ match($gateway['status']) { 'PENDING' => 'Esperando tu pago', 'EXPIRED' => 'El QR venció', 'CANCELLED' => 'Este cobro fue cancelado', default => 'Estamos preparando tu QR' } }}</h2>
-<p id="gateway-pending" @if($gateway['status'] !== 'PENDING') hidden @endif>La confirmación es automática. Puedes mantener esta página abierta.</p>
+<div class="pc-gateway" aria-live="polite">
+<div class="pc-pay-heading"><span class="pc-step">01</span><div><h2>Paga con este QR</h2><p>CobraFácil · Importe definitivo: Bs {{number_format((float)$payment->amount, 2, ',', '.')}}</p></div></div>
 @if($gateway['qr'])
-<figure class="payment-qr"><img src="{{$gateway['qr']}}" alt="QR dinámico CobraFácil exclusivo de tu orden" width="280" height="280"><figcaption>CobraFácil · QR exclusivo de esta orden</figcaption></figure>
-<p class="payment-small">Válido hasta el {{\Carbon\Carbon::parse($gateway['expires_at'])->timezone('America/La_Paz')->format('d/m/Y H:i')}} (hora de Bolivia).</p>
-<a href="{{$gateway['qr']}}" download="jakawi-membresia.png" class="discovery-secondary-action payment-download">GUARDAR QR</a>
+<figure class="payment-qr"><img src="{{$gateway['qr']}}" alt="QR dinámico CobraFácil exclusivo de tu orden" width="280" height="280"></figure>
+<div class="pc-collection"><strong>{{$gateway['collection']['bank'] ?? 'CobraFácil'}}</strong>@if(!empty($gateway['collection']['holder']))<span>{{$gateway['collection']['holder']}}</span>@endif</div>
+<a href="{{$gateway['qr']}}" download="jakawi-membresia.png" class="discovery-secondary-action payment-download">↓ GUARDAR QR</a>
+<p class="pc-expiry">Válido hasta el {{\Carbon\Carbon::parse($gateway['expires_at'])->timezone('America/La_Paz')->format('d/m/Y H:i')}} · Bolivia</p>
 @endif
+<div class="pc-status"><span class="pc-status-dot" aria-hidden="true"></span><h3 id="gateway-title">{{ match($gateway['status']) { 'PENDING' => 'Esperando tu pago', 'EXPIRED' => 'El QR venció. Genera uno nuevo.', 'CANCELLED' => 'Este cobro fue cancelado', default => 'Estamos preparando tu QR' } }}</h3><p id="gateway-pending" @if($gateway['status'] !== 'PENDING') hidden @endif>Al confirmarse, esta página se actualizará automáticamente.</p></div>
 <div id="gateway-recovery" @if($gateway['qr']) hidden @endif>
-@if(in_array($gateway['status'],['uncertain','creating']))<p>Estamos comprobando el QR anterior para evitar un segundo cobro.</p>@endif
+@if(in_array($gateway['status'],['uncertain','creating']))<p class="payment-small">Estamos comprobando el QR anterior para evitar un segundo cobro.</p>@endif
 <form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="generate"><button class="discovery-primary-action">{{$gateway['status'] === 'EXPIRED' ? 'GENERAR NUEVO QR' : 'REINTENTAR · GENERAR QR'}}</button></form>
 </div>
 <button type="button" id="gateway-check" hidden>Verificar ahora</button>
-<p class="payment-small">Tu membresía se activará cuando CobraFácil confirme el pago.</p>
-<div id="gateway-error" role="alert" @if(!$gateway['error']) hidden @endif><p>No pudimos actualizar el estado. Volveremos a comprobarlo automáticamente.</p></div>
+<div id="gateway-error" role="alert" @if(!$gateway['error']) hidden @endif><p class="payment-small">No pudimos actualizar el estado. Volveremos a comprobarlo automáticamente.</p></div>
+<p class="pc-mobile-trust">✓ Confirmación automática · Sin comprobantes</p>
 </div>
 <script type="application/json" id="gateway-status-context">{!! json_encode(['gateway'=>$gateway,'endpoint'=>'/membresia/checkout/'.$payment->id.'/pago'], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>

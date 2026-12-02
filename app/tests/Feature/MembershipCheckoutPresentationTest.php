@@ -24,7 +24,7 @@ class MembershipCheckoutPresentationTest extends TestCase
         Http::preventStrayRequests();
         Http::fake(['https://api.cobrafacil.click/api/v1/payments/generate-qr'=>function($r){
             return Http::response(['success'=>true,'data'=>['paymentId'=>'PAY-'.GatewayPayment::max('id'),'orderId'=>$r['orderId'],
-                'amount'=>$r['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>self::PNG,'expiresAt'=>now()->addMinutes(30)->toIso8601String()]]);
+                'amount'=>$r['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>getenv('MEMBERSHIP_QA_QR') ?: self::PNG,'expiresAt'=>now()->addMinutes(30)->toIso8601String()]]);
         }]);
     }
     private function cleanCheckout($response): void
@@ -41,7 +41,8 @@ class MembershipCheckoutPresentationTest extends TestCase
         $this->post('/membresia/checkout',['name'=>'Cliente QA','email'=>'guest-presentation@qa.invalid'])->assertRedirect();
         $payment=MembershipBankPayment::latest('id')->firstOrFail();
         $page=$this->get('/membresia/checkout?orden='.$payment->reference);$this->cleanCheckout($page);
-        $page->assertSee('data:image/png;base64,',false)->assertSee('QR dinámico CobraFácil')->assertSee('Esperando tu pago')->assertSee('Válido hasta el')->assertSee('125.50')->assertSee('JKM-');
+        if (getenv('MEMBERSHIP_PREVIEW_DIR')) file_put_contents(getenv('MEMBERSHIP_PREVIEW_DIR').'/pending.html', $page->getContent());
+        $page->assertSee('data:image/png;base64,',false)->assertSee('QR dinámico CobraFácil')->assertSee('Esperando tu pago')->assertSee('Válido hasta el')->assertSee('125,50')->assertSee('JKM-');
         $this->assertStringNotContainsString($payment->reference, strip_tags($page->getContent()));
         $this->assertSame('annual',$payment->purchase_terms['marketing']['utm_campaign']);
         $this->assertSame($before,User::count());

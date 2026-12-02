@@ -1,0 +1,40 @@
+MEMBRESÍAS — CONDICIONES COMPROBADAS, 2 DE DICIEMBRE DE 2026
+
+Pionero: dos registros activos en COM. Fecha oficial de lanzamiento aún vacía.
+Membership::pioneerEndsAt toma JAKAWI_OFFICIAL_LAUNCH_DATE (YYYY-MM-DD, Bolivia),
+suma 15 meses calendario sin desbordar y aplica fin del día en Bolivia.
+starts_at conserva su fecha de activación; ends_at histórico no gobierna sus
+permisos actuales. Antes de definir lanzamiento, el pionero activo y ya iniciado
+mantiene sus derechos sin vencimiento efectivo calculado. Cancelación sí aplica.
+No hay condición vitalicia en código ni condiciones extra en notas de estos dos
+registros. La ventaja frente al estándar es acceso durante la espera del
+lanzamiento más 15 meses posteriores (3 meses más que el período anual).
+No existen tarifas, experiencias ni regalos adicionales exclusivos de Pionero.
+El regalo de bienvenida habilitado tiene sus propias reglas y catálogo; también
+puede corresponder a miembros estándar, no es privilegio exclusivo Pionero.
+
+No hay oferta Pionero pública ni ruta comercial que la asigne automáticamente.
+Las compras actuales son estándar. No se encontró configuración de elegibilidad,
+precio o cierre para vender una campaña Pionero nueva. Se trata como condición
+histórica, sin declarar una campaña abierta. CLUB consulta el estado de COM;
+su evento/webinar de captación no fija la fecha de vigencia Pionero.
+La fecha se registra operativamente en el entorno COM, variable
+JAKAWI_OFFICIAL_LAUNCH_DATE, leída por config/jakawi.php. No hay editor Admin para
+esa fecha. No se fija ni modifica durante esta release. El antiguo bloqueo
+PRELAUNCH no se utiliza ni restablece.
+
+Oferta publicada: estándar, 12 meses calendario, precio de AppSetting
+membership_annual_offer administrable en Admin COM; actualmente 100.00 BOB.
+Órdenes congelan sus condiciones. CLUB lee la oferta COM, sin precio propio.
+Marketing autorizado por configuración actual: precios de miembro en digitales,
+beneficios de partners y acceso a experiencias según precio/cupos/condiciones.
+Retos según convocatoria: cuenta gratuita o membresía según elegibilidad; hoy no
+hay retos publicados. No se promete ahorro fijo, recuperación del coste, acceso
+ilimitado, productos incluidos, reserva ni premio automático. No hay testimonios
+autorizados cargados ni promoción de membresía con cierre/cupos configurados.
+
+Propuesta pendiente de autorización: si se desea una campaña de lanzamiento,
+definir explícitamente precio, inicio/cierre, elegibilidad, límite real si existe,
+y duración desde pago o lanzamiento. Puede coexistir como promoción estándar sin
+reasignar Pionero. Cualquier nueva oferta Pionero requiere condiciones aprobadas.
+No se activó promoción, no se cambiaron derechos, fechas ni precio.
