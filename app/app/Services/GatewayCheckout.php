@@ -7,11 +7,52 @@ use App\Models\{DigitalOrder, GatewayEvent, GatewayPayment, MembershipBankPaymen
 use App\Payments\{CobraFacil, CobraFacilException};
 use Carbon\Carbon;
 use Illuminate\Support\Facades\{Cache, DB};
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /** One provider lifecycle for the existing two order types. */
 class GatewayCheckout
 {
+    private function descriptionText(string $value): string
+    {
+        $value = \Normalizer::normalize($value);
+        // Discard contact details/technical UUIDs even if pasted into a name.
+        $value = preg_replace('/[^\s@]+@[^\s@]+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/iu', ' ', $value);
+        $value = str_replace(["'", '’', 'ʼ'], '', $value);
+        $value = preg_replace('/[^\p{L}\p{N}\s-]/u', ' ', $value);
+        $value = strtoupper(Str::ascii($value));
+
+        return trim(preg_replace('/\s+/', ' ', preg_replace('/[^A-Z0-9 -]/', ' ', $value)));
+    }
+
+    private function descriptionPart(string $value, int $limit): string
+    {
+        if (strlen($value) <= $limit) return $value;
+        $part = substr($value, 0, $limit + 1);
+        $boundary = strrpos($part, ' ');
+
+        return rtrim($boundary !== false ? substr($part, 0, $boundary) : substr($value, 0, $limit), ' -');
+    }
+
+    private function description(DigitalOrder|MembershipBankPayment $order): string
+    {
+        $digital = $order instanceof DigitalOrder;
+        // Digital buyer_name is the immutable beneficiary snapshot, including
+        // purchases made for a member by email. Never derive a name from email.
+        $name = $digital && filled($order->buyer_name) ? $order->buyer_name : $order->user?->name;
+        $name = trim(preg_replace('/[^A-Z -]/', ' ', $this->descriptionText($name ?? '')), ' -');
+        $name = preg_replace('/(?<![A-Z])-(?![A-Z])/', ' ', $name);
+        $words = preg_split('/\s+/', $name, -1, PREG_SPLIT_NO_EMPTY);
+        $initial = isset($words[1]) ? ' '.$words[1][0] : '';
+        $beneficiary = $this->descriptionPart($words[0] ?? 'CLIENTE', 24 - strlen($initial)).$initial;
+        $reference = $digital ? app(DigitalGuestCheckout::class)->shortReference($order)
+            : 'JKM-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT);
+        $suffix = ' - '.$beneficiary.' - '.$reference;
+        $product = $digital ? ($this->descriptionText($order->product_name) ?: 'PRODUCTO DIGITAL') : 'MEMBRESIA JAKAWI';
+
+        return $this->descriptionPart($product, 80 - strlen($suffix)).$suffix;
+    }
+
     public function column(DigitalOrder|MembershipBankPayment $order): string
     {
         return $order instanceof DigitalOrder ? 'digital_order_id' : 'membership_bank_payment_id';
@@ -76,7 +117,7 @@ class GatewayCheckout
             });
             try {
                 $data = app(CobraFacil::class)->generate(['orderId'=>$g->order_key, 'amount'=>DigitalCheckout::cents($g->amount)/100,
-                    'currency'=>'BOB', 'description'=>mb_substr(($order instanceof DigitalOrder ? $order->product_name : 'Membresía JAKAWI').' '.$order->reference, 0, 150),
+                    'currency'=>'BOB', 'description'=>$this->description($order),
                     'expirationMinutes'=>30, 'singleUse'=>true, 'modifyAmount'=>false,
                     'metadata'=>['kind'=>$order instanceof DigitalOrder ? 'digital' : 'membership', 'order'=>$order->id, 'attempt'=>$g->id]]);
                 // Keep a returned identifier even if other response fields are malformed.

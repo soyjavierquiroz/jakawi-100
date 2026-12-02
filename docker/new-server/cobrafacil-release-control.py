@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Focused COM release: CobraFacil QR expiration and digital order presentation."""
+"""Focused COM release: readable CobraFacil descriptions on the existing mobile checkout."""
 import base64,datetime,fcntl,hashlib,json,os,pathlib,shutil,subprocess,sys,urllib.request
 os.umask(0o077)
-R=pathlib.Path(os.environ.get('JAKAWI_REPOSITORY','/srv/workspaces/jakawi/com/cobrafacil-qr-fix'))
+R=pathlib.Path(os.environ.get('JAKAWI_REPOSITORY','/srv/workspaces/jakawi/com/cobrafacil-descriptions'))
 P=pathlib.Path('/opt/sites/jakawi.com')
-W=pathlib.Path(os.environ.get('JAKAWI_RELEASE_EVIDENCE','/srv/workspaces/jakawi/com/cobrafacil-qr-fix-evidence/final-release'))
-BASE=os.environ.get('JAKAWI_RUNTIME_BASE','2e01940b2bd73b4df0444d8c1b66c9ad41c7431b')
-SOURCE_BASE=os.environ.get('JAKAWI_SOURCE_BASE','5af1aa47e801857abf58abba4630845734a2a4b7')
+W=pathlib.Path(os.environ.get('JAKAWI_RELEASE_EVIDENCE','/srv/workspaces/jakawi/com/cobrafacil-descriptions-evidence'))
+BASE=os.environ.get('JAKAWI_RUNTIME_BASE','b492492f65ba30eb9fb117d6ff511674564c2e30')
+SOURCE_BASE=os.environ.get('JAKAWI_SOURCE_BASE','b492492f65ba30eb9fb117d6ff511674564c2e30')
 SERVICES=['app','web','worker','scheduler']
-S=P/'cobrafacil-qr-fix-release-private'
+S=P/'cobrafacil-descriptions-release-private'
 def run(args,data=None):
  p=subprocess.run(args,input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
  with (W/'operations.private.log').open('a') as f:f.write(json.dumps({'command':args[0], 'returncode':p.returncode})+'\n')
- if p.returncode:raise RuntimeError('Operation failed: '+args[0]+'; inspect private operations log')
+ if p.returncode:
+  (W/'last-failure.private.log').write_bytes(p.stderr+p.stdout)
+  raise RuntimeError('Operation failed: '+args[0]+'; inspect private operations log')
  return p.stdout
 
 def git(*args):return run(['git','-C',str(R),*args]).decode().strip()
@@ -27,33 +29,57 @@ def guard_source():
  assert git('merge-base',BASE,'HEAD')==BASE
  remote=git('ls-remote','origin','refs/heads/main').split()[0]
  assert git('merge-base',remote,'HEAD')==remote
- allowed={'app/app/Http/Controllers/DigitalOrderController.php','app/app/Services/GatewayCheckout.php','app/resources/js/components/gateway-payment.tsx','app/resources/js/pages/digital/order.tsx','app/tests/Feature/CobraFacilTest.php','docker/new-server/cobrafacil-release-control.py'}
+ allowed={'app/app/Services/GatewayCheckout.php','app/tests/Feature/CobraFacilTest.php','docker/new-server/cobrafacil-release-control.py','docs/payments/cobrafacil.md','artifacts/cobrafacil-descriptions/REPORT.md'}
  assert set(git('diff','--name-only',SOURCE_BASE,'HEAD').splitlines())<=allowed
  v=read('validation.json');assert v['result']=='PASS' and v['revision']==git('rev-parse','HEAD')
  assert v['manifest_sha256']==hashlib.sha256((R/'app/public/build/manifest.json').read_bytes()).hexdigest()
 def build():
- guard_source();images={};revision=git('rev-parse','HEAD')
+ guard_source();images={};revision=git('rev-parse','HEAD');state=inspect()
+ assert all(c['Config']['Labels']['org.opencontainers.image.revision']==BASE for c in state)
+ # Backend-only overlay of a clean Git export on the pinned mobile UX images.
+ # No dependency installation, asset rebuild or private runtime build inputs.
+ context=W/'build-context';context.mkdir(exist_ok=True)
+ source=run(['git','-C',str(R),'show','HEAD:app/app/Services/GatewayCheckout.php'])
+ (context/'GatewayCheckout.php').write_bytes(source)
+ app_image=state[0]['Image'];web_image=state[1]['Image']
+ dockerfile=f"""FROM {app_image} AS app
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+COPY --chown=www-data:www-data GatewayCheckout.php /var/www/html/app/Services/GatewayCheckout.php
+RUN php -l app/Services/GatewayCheckout.php && sh scripts/check-production-artifact.sh public
+FROM {web_image} AS web
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+"""
+ (context/'Dockerfile').write_text(dockerfile)
  for target in ['app','web']:
-  tag='jakawi-'+target+':cobrafacil-qr-fix'
-  run(['env','DOCKER_BUILDKIT=0','docker','build','--network','none','--memory','768m','--memory-swap','768m','--cpu-period','100000','--cpu-quota','75000','--build-arg','SOURCE_REVISION='+revision,'--target',target,'-f',str(R/'docker/new-server/Dockerfile'),'-t',tag,str(R)])
+  tag='jakawi-'+target+':cobrafacil-descriptions'
+  output=run(['env','DOCKER_BUILDKIT=0','docker','build','--network','none','--memory','256m','--memory-swap','256m','--cpu-period','100000','--cpu-quota','50000','--build-arg','SOURCE_REVISION='+revision,'--target',target,'-t',tag,str(context)])
+  (W/('build-'+target+'.log')).write_bytes(output)
   images[target]=run(['docker','image','inspect',tag,'--format','{{.Id}}']).decode().strip()
- save('images.json',images);print('Build PASS')
+ save('images.json',images);print('Build PASS; mobile assets retained')
 def snapshot():
- # Only the reported order, its product and immutable payment details. Live
- # confirmation and the customer's normal status polling may continue.
- php=b"<?php require 'vendor/autoload.php';$a=require 'bootstrap/app.php';$a->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();$d=Illuminate\\Support\\Facades\\DB::class;$o=(array)$d::table('digital_orders')->where('id',7)->first();$pid=$o['digital_product_id'];foreach(['status','confirmed_at','refunded_at','updated_at','notification_log'] as $k)unset($o[$k]);echo json_encode(['order'=>hash('sha256',json_encode($o)),'product'=>hash('sha256',json_encode($d::table('digital_products')->where('id',$pid)->first())),'payment_terms'=>hash('sha256',json_encode($d::table('gateway_payments')->where('digital_order_id',7)->orderBy('id')->get(['id','order_key','payment_id','amount','currency','expires_at'])))]);"
- state=json.loads(run(['docker','exec','--user','82:82','-i','jakawi-app-1','php'],php))
- state['provider_configuration_sha256']=hashlib.sha256((P/'cobrafacil.env').read_bytes()).hexdigest()
- return state
+ # Compare issued financial terms through fixed ID ceilings; normal statuses
+ # may advance and the new, explicitly requested acceptance probe is excluded.
+ php=b"""<?php require 'vendor/autoload.php';$a=require 'bootstrap/app.php';$a->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();$d=Illuminate\\Support\\Facades\\DB::class;$limits=json_decode($argv[1],true);$state=[];foreach(['digital_orders'=>['id','reference','product_name','buyer_name','amount','currency'],'membership_bank_payments'=>['id','reference','amount','purchase_terms'],'gateway_payments'=>['id','order_key','payment_id','digital_order_id','membership_bank_payment_id','amount','currency','expires_at','collection']] as $table=>$fields){$q=$d::table($table);if($limits===null)$state[$table]=$q->max('id')??0;else $state[$table]=hash('sha256',json_encode($q->where('id','<=',$limits[$table])->orderBy('id')->get($fields)));}echo json_encode($state);"""
+ limits=read('protected-limits.private.json') if (W/'protected-limits.private.json').exists() else None
+ result=json.loads(run(['docker','exec','--user','82:82','-i','jakawi-app-1','php','/dev/stdin',json.dumps(limits)],php))
+ if limits is None:
+  save('protected-limits.private.json',result)
+  return snapshot()
+ result['provider_configuration_sha256']=hashlib.sha256((P/'cobrafacil.env').read_bytes()).hexdigest()
+ return result
 def prepare():
  guard_source();state=inspect();assert all(c['Config']['Labels']['org.opencontainers.image.revision']==BASE for c in state)
  assert not (W/'release-metadata.json').exists(), 'Prepare already exists; do not overwrite its baseline.'
- b=pathlib.Path('/var/backups/jakawi.com')/(datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-cobrafacil-qr-fix')
+ b=pathlib.Path('/var/backups/jakawi.com')/(datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-cobrafacil-descriptions')
  b.mkdir(mode=0o700)
  for name in ['compose.yaml','release.env']:shutil.copyfile(P/name,b/name)
  shutil.copyfile(W/'release-control.previous.py',b/'release-control.py')
  with (b/'database.dump').open('wb') as f:subprocess.run(['docker','exec','jakawi-db-1','pg_dump','-U','jakawi','-d','jakawi_final','--format=custom','--no-owner','--no-acl'],stdout=f,check=True)
  run(['docker','exec','-i','jakawi-db-1','pg_restore','--list'],(b/'database.dump').read_bytes())
+ with (b/'images.tar').open('wb') as f:subprocess.run(['docker','image','save',*dict.fromkeys(c['Image'] for c in state)],stdout=f,check=True)
+ with (b/'images.tar').open('rb') as f:(b/'images.sha256').write_text(hashlib.file_digest(f,'sha256').hexdigest()+'  images.tar\n')
  save('runtime-before.private.json',state);save('protected-before.private.json',snapshot())
  candidate=json.loads((P/'compose.yaml').read_text());images=read('images.json')
  for s in SERVICES:
@@ -79,16 +105,21 @@ def deploy():
  assert read('migration.json')['result']=='PASS' and read('migration.json')['revision']==git('rev-parse','HEAD')
  assert [c['Id'] for c in inspect()]==[c['Id'] for c in read('runtime-before.private.json')]
  install(S/'compose.candidate.json',P/'compose.yaml');install(W/'release.env',P/'release.env')
- run(compose()+['up','-d','--no-deps','--no-build','--pull','never',*SERVICES]);print('Deploy PASS')
+ run(compose()+['up','-d','--no-deps','--no-build','--pull','never','web'])
+ run(compose()+['up','-d','--no-deps','--no-build','--pull','never','app','worker','scheduler'])
+ run(['docker','exec','jakawi-web-1','nginx','-s','reload']);print('Deploy PASS')
 def verify():
  m=read('release-metadata.json');assert all(c['State']['Running'] and c['Config']['Labels']['org.opencontainers.image.revision']==m['revision'] for c in inspect())
  with urllib.request.urlopen('https://jakawi.com/up',timeout=20) as r:assert r.status==200
  before=read('protected-before.private.json');after=snapshot()
  assert before==after, 'Reported order, product, payment terms or private provider configuration changed'
+ assert hashlib.sha256((R/'app/app/Services/GatewayCheckout.php').read_bytes()).hexdigest()==run(['docker','exec','jakawi-app-1','sha256sum','app/Services/GatewayCheckout.php']).decode().split()[0]
  assert read('validation.json')['manifest_sha256']==run(['docker','exec','jakawi-app-1','sha256sum','public/build/manifest.json']).decode().split()[0]
  smoke=read('live-smoke.json');assert smoke['result']=='PASS' and smoke['revision']==m['revision']
+ acceptance=read('provider-acceptance.json');assert acceptance['result']=='PASS' and acceptance['revision']==m['revision']
+ assert acceptance['http_status']==200 and acceptance['qr_ready'] and acceptance['technical_order_id_unchanged']
  with urllib.request.urlopen('https://jakawi.com/explorar',timeout=20) as r:assert r.status==200
- save('LIVE.json',{'result':'PASS','revision':m['revision'],'rollback':BASE,'backup':m['backup'],'reported_order_product_payment_terms_provider_configuration':'UNCHANGED','schema':'NO CHANGES','live_browser':smoke,'scope':'UTC persistence, digital QR rendering and order header only'})
+ save('LIVE.json',{'result':'PASS','revision':m['revision'],'rollback':BASE,'backup':m['backup'],'issued_financial_terms_provider_configuration':'UNCHANGED','provider_acceptance':acceptance,'schema':'NO CHANGES','live_checks':smoke,'scope':'ASCII personalized description in the existing shared generator; previous mobile UX/assets retained'})
  print('LIVE PASS')
 def promote():
  guard_source();verify();git('push','origin','HEAD:refs/heads/main')
@@ -99,6 +130,7 @@ def rollback():
  b=pathlib.Path(read('release-metadata.json')['backup'])
  for f in ['compose.yaml','release.env']:install(b/f,P/f)
  run(compose()+['up','-d','--no-deps','--no-build','--pull','never',*SERVICES])
+ run(['docker','exec','jakawi-web-1','nginx','-s','reload'])
  print('Rollback PASS; current metadata, prices, orders and rights retained; no DB restore')
 if __name__=='__main__':
  W.mkdir(exist_ok=True)

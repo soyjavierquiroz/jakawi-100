@@ -5,6 +5,45 @@ El cliente `App\Payments\CobraFacil` y `GatewayCheckout` sirven a los pedidos
 remotos, no sustituye los pedidos comerciales. `gateway_events` es un buzón durable
 cifrado con la APP_KEY existente; QR cifrado en PostgreSQL, sin copias en MinIO.
 
+## Concepto legible de los QR nuevos
+
+El mismo `GatewayCheckout::generate` envía `description` al crear cada QR:
+
+- Digital: `GLUTEOS PERFECTOS - JAVIER Q - JK-000007`.
+- Membresía: `MEMBRESIA JAKAWI - JAVIER Q - JKM-000025`.
+
+La referencia visible usa el ID del pedido, con seis cifras como mínimo. Se
+reutiliza `DigitalGuestCheckout::shortReference` para productos. Los UUID de
+`orderId` y los `paymentId` completos permanecen en backend; `description` no
+interviene en conciliación ni sustituye la referencia bancaria.
+
+El nombre digital procede de `buyer_name`, la copia inmutable del beneficiario
+al comprar, incluso por correo y sin sesión. Si un pedido histórico carece de
+esa copia, se usa su beneficiario vinculado. En membresías procede de `user.name`.
+COM guarda un solo nombre completo: se toma su primera palabra y la inicial de
+la siguiente cuando existe; sin apellido se conserva sólo el primer nombre.
+No se deducen nombres del correo ni se consultan teléfono o identidad. Si el
+nombre no contiene letras utilizables se emplea `CLIENTE`.
+
+Se normalizan Unicode compuesto/descompuesto, tildes y ñ, se retiran emojis y
+símbolos y se permiten únicamente letras ASCII mayúsculas, cifras, espacios y
+guiones. Los correos y UUID pegados en un nombre se descartan; el nombre corto
+del beneficiario no contiene cifras. No se altera la separación de palabras
+reconocibles y se conserva la grafía alfanumérica del producto.
+
+Máximo: 80 caracteres. El beneficiario ocupa hasta 24, con su inicial; después
+se acorta el producto por palabras, o por caracteres si es una sola palabra
+demasiado larga. La referencia del pedido se añade completa y nunca se trunca.
+Aplica también a regeneraciones autorizadas por el ciclo actual de expiración
+y cancelación. Reabrir un QR vigente no genera otro POST ni cambia su concepto.
+Esta release no reescribe cobros emitidos, importes ni pagos existentes.
+
+La aceptación del texto se comprueba enviando un QR nuevo de prueba sin pagar
+por el generador actual y conservando privadamente la petición y la respuesta.
+La aceptación de CobraFácil no garantiza que cada aplicación bancaria muestre
+el mismo concepto. Evidencia de esta release:
+`/srv/workspaces/jakawi/com/cobrafacil-descriptions-evidence/`.
+
 ## Instalación privada
 
 Archivo del servidor: `/opt/sites/jakawi.com/cobrafacil.env`, propietario root,

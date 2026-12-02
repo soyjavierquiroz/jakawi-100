@@ -8,6 +8,7 @@ use App\Services\{BankPaymentReference, DigitalCheckout, DigitalCollection, Digi
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\{Cache, DB, Http, Notification, Queue, Storage};
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CobraFacilTest extends TestCase
@@ -64,6 +65,123 @@ class CobraFacilTest extends TestCase
         return app(DigitalCheckout::class)->start($this->buyer,$this->product);
     }
     private function generate(DigitalOrder|MembershipBankPayment $o): GatewayPayment { return app(GatewayCheckout::class)->generate($o); }
+
+    public static function descriptionNames(): array
+    {
+        return [
+            'first name and first surname' => ['Javier Quiroz Arce', 'JAVIER Q'],
+            'accents and enye' => ['  Jávier   Ñúñez  🍑 ', 'JAVIER N'],
+            'decomposed accents' => ["Ja\u{0301}vier Nu\u{0303}n\u{0303}ez", 'JAVIER N'],
+            'one name' => ['María', 'MARIA'],
+            'name separator' => ['Javier - Quiroz', 'JAVIER Q'],
+            'apostrophe in surname' => ["Ana O’Connor", 'ANA O'],
+            'no usable name' => ['🍑 76543210 guest@qa.invalid 12345678-abcd-1234-abcd-123456789abc', 'CLIENTE'],
+        ];
+    }
+
+    #[DataProvider('descriptionNames')]
+    public function test_digital_description_is_personal_ascii_and_keeps_the_full_technical_order(string $name, string $short): void
+    {
+        $this->buyer->update(['name'=>$name]);
+        $this->product->update(['name'=>'Glúteos Perfectos 🍑™']);
+        $o = $this->order();
+        // The issued beneficiary/product snapshot wins over later profile/catalog edits.
+        $this->buyer->update(['name'=>'Otra Persona']);
+        $this->product->update(['name'=>'Otro producto']);
+        $g = $this->generate($o);
+        $r = $this->sent[0];
+        $reference = 'JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT);
+        $this->assertSame('GLUTEOS PERFECTOS - '.$short.' - '.$reference, $r['description']);
+        $this->assertSame('JK-D-'.$o->reference, $r['orderId']);
+        $this->assertSame($r['orderId'], $g->order_key);
+        $this->assertSame('PAY_QA_1', $g->payment_id);
+        $this->assertSame($o->amount, $g->amount);
+        $this->assertStringNotContainsString($o->reference, $r['description']);
+        $this->assertStringNotContainsString($this->buyer->email, $r['description']);
+        $this->assertSame('PENDING', $g->status);
+    }
+
+    public function test_guest_description_uses_the_entered_name_without_contact_details(): void
+    {
+        $o = app(DigitalCheckout::class)->start(null, $this->product,
+            ['name'=>'María Peña 76543210 CI 1234567 guest@qa.invalid', 'email'=>'guest@qa.invalid'], hash('sha256', 'description-guest'));
+        $this->generate($o);
+        $this->assertSame('QA PDF - MARIA P - JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $this->sent[0]['description']);
+    }
+
+    public function test_legacy_order_without_a_name_snapshot_uses_its_beneficiary(): void
+    {
+        $this->buyer->update(['name'=>'Javier Quiroz']);
+        $o = $this->order();
+        // Historical rows predate buyer_name; no production row is backfilled.
+        DB::table('digital_orders')->where('id', $o->id)->update(['buyer_name'=>null]);
+        $this->generate($o);
+        $this->assertSame('QA PDF - JAVIER Q - JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $this->sent[0]['description']);
+    }
+
+    public function test_description_is_bounded_at_word_boundaries_and_never_truncates_the_reference(): void
+    {
+        $this->buyer->update(['name'=>str_repeat('Á', 90).' Ñúñez']);
+        $this->product->update(['name'=>'Glúteos Perfectos '.str_repeat('Entrenamiento en casa ', 8)]);
+        $o = $this->order();
+        $this->generate($o);
+        $description = $this->sent[0]['description'];
+        $this->assertLessThanOrEqual(80, strlen($description));
+        $this->assertMatchesRegularExpression('/^[A-Z0-9 -]+$/D', $description);
+        $this->assertStringStartsWith('GLUTEOS PERFECTOS ENTRENAMIENTO EN CASA - ', $description);
+        $this->assertStringEndsWith(' N - JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $description);
+    }
+
+    public function test_membership_description_has_its_own_short_reference_on_generation_and_regeneration(): void
+    {
+        $this->buyer->update(['name'=>'Jávier Quiroz']);
+        $o = app(MembershipBankCheckout::class)->start($this->buyer);
+        $before = $o->fresh()->getAttributes();
+        $g = $this->generate($o);
+        $this->travel(31)->minutes();
+        $this->states[$g->payment_id] = 'EXPIRED';
+        $this->clearRate();
+        $next = $this->generate($o);
+        $requests = array_values(array_filter($this->sent, fn ($r) => str_ends_with($r->url(), '/generate-qr')));
+        foreach ($requests as $r) {
+            $this->assertSame('MEMBRESIA JAKAWI - JAVIER Q - JKM-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $r['description']);
+            $this->assertSame('JK-M-'.$o->reference, $r['orderId']);
+        }
+        $this->assertCount(2, $requests);
+        $this->assertNotSame($g->payment_id, $next->payment_id);
+        $this->assertSame($g->order_key, $next->order_key);
+        $this->assertSame($before, $o->fresh()->getAttributes());
+    }
+
+    public function test_already_issued_qr_is_reused_without_a_post_or_payment_changes(): void
+    {
+        $o = $this->order();
+        // An attempt emitted before this description change has no local description field.
+        $g = GatewayPayment::create(['digital_order_id'=>$o->id, 'order_key'=>'JK-D-'.$o->reference,
+            'beneficiary_id'=>$o->user_id, 'amount'=>$o->amount, 'currency'=>'BOB',
+            'collection'=>app(CobraFacil::class)->collection(), 'status'=>'PENDING', 'payment_id'=>'LEGACY_PAYMENT_ID',
+            'qr_image'=>self::PNG, 'expires_at'=>now()->addMinutes(30)]);
+        $before = $g->fresh()->getAttributes();
+        $this->assertSame($g->id, $this->generate($o)->id);
+        $this->assertSame($before, $g->fresh()->getAttributes());
+        $this->assertCount(0, $this->sent);
+        $this->assertDatabaseCount('gateway_payments', 1);
+    }
+
+    public function test_payment_confirmation_uses_technical_references_regardless_of_description(): void
+    {
+        $o = $this->order();
+        $g = $this->generate($o);
+        $description = $this->sent[0]['description'];
+        $bad = $this->event($g, ['description'=>$description, 'orderId'=>'OTHER-TECHNICAL-ORDER']);
+        $this->process($bad);
+        $this->assertSame('review', $bad->fresh()->status);
+        $this->assertSame('pending', $o->fresh()->status);
+        $this->process($this->event($g, ['description'=>'TEXTO DISTINTO']));
+        $this->assertSame('confirmed', $o->fresh()->status);
+        $this->assertSame('TX-'.$g->id, DigitalPayment::sole()->bank_reference);
+        $this->assertDatabaseCount('digital_access_grants', 1);
+    }
 
     public function test_bolivia_offset_qr_survives_database_and_inertia_reload(): void
     {
@@ -165,6 +283,9 @@ class CobraFacilTest extends TestCase
     {
         $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->states[$g->payment_id]='EXPIRED';$this->clearRate();$n=$this->generate($o);
         $this->assertNotSame($g->id,$n->id);$this->assertSame($g->order_key,$n->order_key);$this->assertSame('EXPIRED',$g->fresh()->status);$this->assertSame(2,$this->generations);
+        $requests = array_values(array_filter($this->sent, fn ($r) => str_ends_with($r->url(), '/generate-qr')));
+        $this->assertSame($requests[0]['description'], $requests[1]['description']);
+        $this->assertStringEndsWith(' - JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $requests[1]['description']);
     }
     public function test_elapsed_pending_qr_is_cancelled_before_generating_another_for_the_same_order(): void
     {
@@ -239,8 +360,10 @@ class CobraFacilTest extends TestCase
     }
     public function test_guest_email_beneficiary_receives_grant_but_payer_cannot_open_it(): void
     {
+        $this->buyer->update(['name'=>'Javier Quiroz']);
         Membership::create(['user_id'=>$this->buyer->id,'status'=>'active','starts_at'=>now()->subDay(),'ends_at'=>now()->addDay(),'amount_paid'=>'100.00']);
         $this->post('/productos-digitales/gluteo-perfecto/comprar',['email'=>$this->buyer->email])->assertRedirect()->assertSessionHasNoErrors();$o=DigitalOrder::sole();$g=GatewayPayment::sole();$this->process($this->event($g));
+        $this->assertSame('QA PDF - JAVIER Q - JK-'.str_pad((string) $o->id, 6, '0', STR_PAD_LEFT), $this->sent[0]['description']);
         $base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;$this->get($base)->assertInertia(fn($page)=>$page->where('order.access',null)->where('beneficiary.payer',true));
         $this->get('/mi-jakawi/productos-digitales/accesos/'.$o->fresh()->access->id.'/pdf')->assertRedirect('/login');
     }
