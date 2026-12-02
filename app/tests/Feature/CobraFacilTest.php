@@ -20,6 +20,8 @@ class CobraFacilTest extends TestCase
     private int $generations = 0;
     private bool $lost = false;
     private bool $malformedStatus = false;
+    private string $expirationFormat = 'utc';
+    private bool $invalidQr = false;
     private array $sent = [];
     private const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5S8AAAAASUVORK5CYII=';
 
@@ -43,7 +45,10 @@ class CobraFacilTest extends TestCase
                 $this->generations++;
                 if ($this->lost) throw new \Illuminate\Http\Client\ConnectionException('QA lost response');
                 if ($this->generationCode !== 200) return Http::response(['success'=>false,'secret'=>'NEVER SHOW'], $this->generationCode);
-                return Http::response(['success'=>true,'data'=>['paymentId'=>'PAY_QA_'.$this->generations,'orderId'=>$request['orderId'],'amount'=>$request['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>self::PNG,'expiresAt'=>now()->addMinutes(30)->toIso8601String()]]);
+                $expires = now()->addMinutes(30);
+                if ($this->expirationFormat !== 'utc') $expires = $expires->timezone('America/La_Paz');
+                $rawExpires = $this->expirationFormat === 'bolivia_naive' ? $expires->format('Y-m-d H:i:s') : $expires->toIso8601String();
+                return Http::response(['success'=>true,'data'=>['paymentId'=>'PAY_QA_'.$this->generations,'orderId'=>$request['orderId'],'amount'=>$request['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>$this->invalidQr ? 'invalid' : self::PNG,'expiresAt'=>$rawExpires]]);
             }
             if (str_ends_with($request->url(),'/cancel')) return Http::response(['success'=>true]);
             if ($this->malformedStatus) return Http::response(['success'=>true,'data'=>'invalid']);
@@ -58,6 +63,53 @@ class CobraFacilTest extends TestCase
         return app(DigitalCheckout::class)->start($this->buyer,$this->product);
     }
     private function generate(DigitalOrder|MembershipBankPayment $o): GatewayPayment { return app(GatewayCheckout::class)->generate($o); }
+
+    public function test_bolivia_offset_qr_survives_database_and_inertia_reload(): void
+    {
+        $this->assertBolivianQrSurvivesReload('bolivia_offset');
+    }
+
+    public function test_naive_bolivia_qr_survives_database_and_inertia_reload(): void
+    {
+        $this->assertBolivianQrSurvivesReload('bolivia_naive');
+    }
+
+    private function assertBolivianQrSurvivesReload(string $format): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-02 00:21:00', 'UTC'));
+        $this->expirationFormat = $format;
+        $this->actingAs($this->buyer)->post('/productos-digitales/'.$this->product->slug.'/comprar')->assertRedirect();
+        $o = DigitalOrder::sole();
+        $g = GatewayPayment::sole();
+        $this->assertSame('PENDING', $g->status, (string) $g->error_code);
+        $this->assertSame('2026-12-02T00:51:00+00:00', \Carbon\Carbon::parse(DB::table('gateway_payments')->value('expires_at'), 'UTC')->toIso8601String());
+        $this->assertSame(self::PNG, $g->qr_image);
+        $url = '/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        for ($reload = 0; $reload < 2; $reload++) {
+            $this->get($url)->assertOk()->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('digital/order')->where('gateway.status', 'PENDING')
+                ->where('gateway.qr', 'data:image/png;base64,'.self::PNG)
+                ->where('gateway.expires_at', '2026-12-02T00:51:00+00:00')
+                ->where('gateway.collection.bank', 'Banco Económico')->where('gateway.collection.holder', 'JAKAWI QA'));
+        }
+        $this->assertSame(1, $this->generations);
+        $this->assertDatabaseCount('digital_orders', 1);
+        $this->assertDatabaseCount('gateway_payments', 1);
+    }
+
+    public function test_invalid_qr_is_an_error_and_retains_the_identifier_without_another_charge(): void
+    {
+        $this->invalidQr = true;
+        $o = $this->order();
+        $g = $this->generate($o);
+        $this->assertSame('uncertain', $g->status);
+        $this->assertNotEmpty($g->payment_id);
+        $view = app(GatewayCheckout::class)->view($o);
+        $this->assertNull($view['qr']);
+        $this->assertNotEmpty($view['error']);
+        $this->assertSame($g->id, $this->generate($o)->id);
+        $this->assertSame(1, $this->generations);
+    }
     private function data(GatewayPayment $g, array $extra=[]): array
     {
         return ['paymentId'=>$g->payment_id,'orderId'=>$g->order_key,'amount'=>$g->amount,'currency'=>'BOB','paidAt'=>now()->timezone('America/La_Paz')->format('Y-m-d H:i:s'),'bankTransactionId'=>'TX-'.$g->id,'commissionCharged'=>'0.96','netAmountReceived'=>'48.94',...$extra];

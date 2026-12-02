@@ -72,7 +72,9 @@ class GatewayCheckout
                 $bytes = is_string($qr) && strlen($qr) < 2000000 ? base64_decode($qr, true) : false;
                 $image = $bytes ? @getimagesizefromstring($bytes) : false;
                 if (! $image || $image['mime'] !== 'image/png' || ($data['status'] ?? null) !== 'PENDING' || empty($data['expiresAt'])) throw new CobraFacilException('invalid_response', true);
-                $expires = Carbon::parse($data['expiresAt']);
+                // Naive provider dates are Bolivian. Eloquent stores timestamps without
+                // an offset, so normalize explicit offsets to UTC before persistence too.
+                $expires = Carbon::parse($data['expiresAt'], 'America/La_Paz')->utc();
                 if ($expires->isPast() || $expires->gt(now()->addMinutes(35))) throw new CobraFacilException('invalid_expiration', true);
                 DB::transaction(function () use ($g, $qr, $expires) {
                     $current = GatewayPayment::lockForUpdate()->findOrFail($g->id);
@@ -171,6 +173,7 @@ class GatewayCheckout
         $auto = $order->payment_provider === 'cobrafacil';
         return ['method'=>$order->payment_provider ?? 'manual', 'available'=>app(CobraFacil::class)->ready(),
             'status'=>$g?->status, 'payment_id'=>$g?->payment_id, 'expires_at'=>$g?->expires_at?->toIso8601String(),
+            'collection'=>array_intersect_key($g?->collection ?? [], array_flip(['bank','holder'])),
             'qr'=>$auto && $g?->status === 'PENDING' && $g->expires_at->isFuture() && $g->qr_image ? 'data:image/png;base64,'.$g->qr_image : null,
             'error'=>$g?->error_code ? 'No pudimos actualizar el pago automático. Puedes reintentar o elegir otra forma de pago.' : null];
     }

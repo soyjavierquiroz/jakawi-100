@@ -49,8 +49,8 @@ export default function Order({ order: o, canCollect, canReplace = false, member
         <main className="mx-auto max-w-4xl px-5 py-8 pb-28 font-discovery text-foreground sm:py-12">
             <Link className="text-sm font-semibold text-brand underline underline-offset-4" href={guest || beneficiary?.payer ? `/productos-digitales/${o.product_slug ?? ''}` : '/mi-jakawi/productos-digitales'}>{guest || beneficiary?.payer ? 'Seguir explorando' : 'Mis productos digitales'}</Link>
             <h1 className="mt-6 text-3xl font-extrabold tracking-tight sm:text-4xl">{restricted ? 'Acceso temporalmente restringido' : ready ? '¡Tu aplicación está lista!' : '¡Tu orden está lista!'}</h1>
-            <div className="mt-6 flex items-center gap-4 border-b border-border pb-5">
-                {o.cover_url && <img src={o.cover_url} alt={o.product_name} className="h-24 w-20 shrink-0 rounded-xl object-contain" />}
+            <div className="mt-6 flex items-start gap-5 border-b border-border pb-5 sm:items-center sm:gap-6">
+                {o.cover_url && <img src={o.cover_url} alt={o.product_name} className="h-auto w-32 shrink-0 rounded-xl object-contain sm:w-44" />}
                 <div className="min-w-0 flex-1"><h2 className="text-xl font-bold break-words">{o.product_name}</h2><button type="button" onClick={() => void copy(o.short_reference, 'reference')} className="mt-1 inline-flex min-h-10 items-center gap-2 text-sm text-muted-foreground" aria-label="Copiar referencia del pedido">Pedido {o.short_reference} {copied === 'reference' ? <Check size={15} /> : <Copy size={15} />}</button><button type="button" onClick={() => void copy(privateUrl, 'link')} className="flex min-h-10 items-center gap-2 text-xs font-bold text-brand underline"><Copy size={14} />{copied === 'link' ? 'Enlace copiado' : 'COPIAR ENLACE DEL PEDIDO'}</button></div>
             </div>
             <div className="mt-5 flex flex-wrap items-end justify-between gap-3"><p className="font-semibold">{approved || restricted ? 'Total de tu compra' : 'Total a pagar'}</p><p className="text-4xl font-extrabold tracking-tight">{digitalMoney(o.amount, o.currency)}</p></div>

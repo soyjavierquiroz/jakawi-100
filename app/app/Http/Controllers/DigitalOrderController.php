@@ -57,7 +57,7 @@ class DigitalOrderController extends Controller
         $verified = $guest && $guests->verified($request, $order);
         return Inertia::render('digital/order', [
             'order' => ($payer ? $order->only(['reference','product_name','product_slug','public_price','status','amount','currency','expires_at','member_at_purchase','access_terms','support_information']) : $order->toArray()) + ['short_reference'=>$guests->shortReference($order),
-                'cover_url' => app(\App\Services\MediaUrl::class)->url($product?->cover_path, 'hero'),
+                'cover_url' => app(\App\Services\MediaUrl::class)->url($product?->cover_path, 'digital_artwork', 480),
                 'collection' => array_intersect_key($order->collection_snapshot, array_flip(['bank', 'account', 'holder', 'currency'])),
                 'payments' => $order->payments()->orderByDesc('id')->get(['id', 'status', 'review_note', 'created_at','validation_status','reconciliation_status']),
                 'access_ready'=>$accessReady, 'restricted'=>$restricted,
