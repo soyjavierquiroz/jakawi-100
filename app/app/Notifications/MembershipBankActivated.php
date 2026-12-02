@@ -32,7 +32,7 @@ class MembershipBankActivated extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)->subject('Tu membresía JAKAWI está activa')
-            ->greeting('Hola, '.$notifiable->name)->line('Conciliamos tu pago y activamos tu membresía JAKAWI.')
-            ->line('Referencia de compra: '.$this->reference)->action('Ir a Mi JAKAWI', url('/mi-jakawi'));
+            ->greeting('¡Tu membresía está activa!')->line('Hola, '.$notifiable->name.'.')->line('Conciliamos tu pago y activamos tu membresía JAKAWI.')
+            ->line('Referencia de compra: '.$this->reference)->action('DISFRUTAR MI MEMBRESÍA', url('/mi-jakawi'));
     }
 }
