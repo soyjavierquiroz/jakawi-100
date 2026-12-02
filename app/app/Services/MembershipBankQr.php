@@ -52,6 +52,11 @@ class MembershipBankQr
         return $this->current() !== null;
     }
 
+    public function readyForAmount(string $amount): bool
+    {
+        return (AppSetting::where('key', self::KEY)->first()?->value['amount'] ?? null) === $amount && $this->ready();
+    }
+
     public function recipient(): string
     {
         return AppSetting::where('key', 'membership_bank_qr_recipient')->first()?->value['name']
@@ -99,7 +104,7 @@ class MembershipBankQr
         unset($decoded); // Decode only to validate; never re-encode or resize the original.
         $mime = $dimensions[2] === IMAGETYPE_PNG ? 'image/png' : 'image/jpeg';
         $path = 'memberships/bank-qr/'.Str::uuid().($mime === 'image/png' ? '.png' : '.jpg');
-        $value = ['path' => $path, 'mime' => $mime, 'size' => strlen($bytes),
+        $value = ['amount' => app(MembershipOffer::class)->current()['amount'], 'path' => $path, 'mime' => $mime, 'size' => strlen($bytes),
             'width' => $dimensions[0], 'height' => $dimensions[1], 'sha256' => hash('sha256', $bytes)];
         try {
             $disk = Storage::disk(self::DISK);

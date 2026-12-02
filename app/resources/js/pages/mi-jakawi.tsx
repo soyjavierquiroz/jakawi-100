@@ -604,7 +604,7 @@ function PersonalMembership({ status }: { status: MembershipStatusData }) {
             <div className="mt-4 flex flex-wrap gap-2">
                 {!status.is_active && status.type !== 'pioneer' && (
                     <a
-                        href="https://jakawi.club/membresia"
+                        href="/membresia/checkout"
                         className="mi-action inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold"
                     >
                         Activar mi membresía <ArrowUpRight className="size-4" />

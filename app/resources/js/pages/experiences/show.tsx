@@ -108,11 +108,7 @@ export default function ExperienceShow({
             (experience.reservation_targets?.length ?? 0) > 0);
     const featuredSession = selectedSession ?? sessions[0] ?? null;
     const selectionRequired = sessions.length > 1 && !selectedSession;
-    const internalAction = !auth.user
-        ? 'CREAR CUENTA GRATIS'
-        : !hasActiveMembership
-          ? 'VER MEMBRESÍA'
-          : 'RESERVAR';
+    const internalAction = !hasActiveMembership ? 'ACTIVAR MEMBRESÍA' : 'RESERVAR';
     const reserve = () => {
         if (!internalReservation) {
             if (intentSentFor.current !== experience.slug) {
@@ -128,19 +124,13 @@ export default function ExperienceShow({
             setReservationOpen(true);
             return;
         }
-        if (!auth.user) {
-            router.post(`/experiencias/${experience.slug}/reservas`, {
-                experience_session_id: selectedSession!.id,
-            });
-            return;
-        }
         if (!hasActiveMembership) {
             if (intentSentFor.current !== experience.slug) {
                 intentSentFor.current = experience.slug;
                 trackJourneyIntent('experience', experience.slug);
             }
             router.visit(
-                `/membresia?journey=EXPERIENCE&action=RESERVE&resource_id=${experience.id}&experience_session_id=${selectedSession!.id}${landingId ? `&landing_presentation_id=${landingId}` : ''}`,
+                `/membresia/checkout?journey=EXPERIENCE&action=RESERVE&resource_id=${experience.id}&experience_session_id=${selectedSession!.id}${landingId ? `&landing_presentation_id=${landingId}` : ''}`,
             );
             return;
         }
@@ -706,9 +696,8 @@ export default function ExperienceShow({
                         availability.available &&
                         !auth.user ? (
                             <p className="mt-7 max-w-2xl text-sm text-muted-foreground">
-                                Crea una cuenta gratis para continuar con la
-                                fecha elegida. La reserva requiere una membresía
-                                activa.
+                                Activa tu membresía sin registro previo y vuelve a
+                                confirmar tu reserva para la fecha elegida.
                             </p>
                         ) : null}
                         {internalReservation &&

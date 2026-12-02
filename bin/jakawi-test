@@ -42,6 +42,21 @@ if [[ "${1:-}" == "clean" ]]; then
     exit 0
 fi
 
+# Reuse the existing isolated test runtime for a source-only focused check.
+if [[ "${1:-}" == "--source" ]]; then
+    shift
+    [[ -f app/vendor/bin/phpunit ]] || { echo 'Prepare isolated test dependencies first.' >&2; exit 1; }
+    [[ "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' jakawi-test-db-test-1 | sed -n 's/^POSTGRES_DB=//p')" == "$expected_database" ]] || refuse
+    exec docker run --rm --network jakawi-test_jakawi --memory 384m --memory-swap 384m --cpus 0.5 \
+        --pids-limit 96 --user "$(id -u):$(id -g)" \
+        -e APP_ENV=testing -e APP_DEBUG=false -e APP_URL=https://jakawi.com \
+        -e APP_KEY=base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= \
+        -e DB_CONNECTION=pgsql -e DB_HOST=db-test -e DB_DATABASE=jakawi_test \
+        -e DB_USERNAME=jakawi_test_user -e DB_PASSWORD=jakawi_test_password \
+        -e CACHE_STORE=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync -e MAIL_MAILER=array \
+        -v "$PWD/app:/var/www/html" -w /var/www/html jakawi-app-test "$@"
+fi
+
 "${compose[@]}" up -d --build db-test app-test
 
 # Check the actual container configuration before executing any Laravel command.

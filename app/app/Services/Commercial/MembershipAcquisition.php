@@ -24,6 +24,12 @@ class MembershipAcquisition
             return;
         }
         $context = $this->pending($request);
+        $proof = $request->query('com_origin');
+        if (is_string($proof)) {
+            $origin = app(ComOriginProof::class)->read($proof);
+            $context['imported_origin'] ??= $origin;
+        }
+
         if ($partner?->isPublished()) {
             $context['partner_id'] = $partner->id;
         }
@@ -97,6 +103,7 @@ class MembershipAcquisition
                 'club_referral_code' => $context['club_referral_code'], 'fallback_partner_id' => $fallback,
                 'beneficiary_resolution' => 'CLUB'], fn ($value) => $value !== null);
         }
+        if (isset($context['imported_origin']) && is_array($context['imported_origin'])) return $context['imported_origin'];
         $legacy = app(AttributionService::class);
         if ($manualCode && ($referrer = $legacy->findReferrer($manualCode)) && (! $user || $referrer instanceof Partner || $referrer->id !== $user->id)) {
             return $referrer instanceof Partner
@@ -167,7 +174,7 @@ class MembershipAcquisition
             'event_type' => 'membership.attribution_fixed', 'payment_reference' => $payment->reference,
             'club_reference' => $payment->club_reference, 'guest_purchase_id' => $payment->guest_purchase_id,
             'club_user_uuid' => $payment->club_user_uuid, 'global_subject_id' => $buyer?->global_subject_id,
-            'acquisition' => $origin]);
+            'acquisition' => $origin + ['purchase_marketing' => $payment->purchase_terms['marketing'] ?? []]]);
     }
 
     public function identityLinked(MembershipBankPayment $payment, User $user): void
@@ -185,7 +192,7 @@ class MembershipAcquisition
             'event_type' => 'membership.attribution_identity_linked', 'payment_reference' => $payment->reference,
             'club_reference' => $payment->club_reference, 'global_subject_id' => $user->global_subject_id,
             'club_user_uuid' => $payment->club_user_uuid, 'guest_purchase_id' => $payment->guest_purchase_id,
-            'purchase_acquisition' => $purchase, 'acquisition' => $effective]);
+            'purchase_acquisition' => $purchase + ['purchase_marketing' => $payment->purchase_terms['marketing'] ?? []], 'acquisition' => $effective]);
     }
 
     private function enqueue(string $id, array $facts): void

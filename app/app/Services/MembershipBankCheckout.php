@@ -14,9 +14,9 @@ use Illuminate\Validation\ValidationException;
 
 class MembershipBankCheckout
 {
-    public function ready(): bool
+    public function ready(?string $amount = null): bool
     {
-        return app(MembershipBankQr::class)->ready();
+        return $amount === null ? app(MembershipBankQr::class)->ready() : app(MembershipBankQr::class)->readyForAmount($amount);
     }
 
     public static function reference(?string $value): ?string
@@ -38,14 +38,16 @@ class MembershipBankCheckout
             if (! $renew && $user->hasActiveMembership() && $previous) {
                 return $previous;
             }
-            if ($renew) abort_unless(app(\App\Payments\CobraFacil::class)->ready() && $user->activeMembership()->where('type','standard')->exists(), 422, 'Esta membresía no admite renovación por este medio.');
+            if ($renew) abort_unless(app(\App\Payments\CobraFacil::class)->ready() && (($active = $user->activeMembership()->first()) && app(MembershipOffer::class)->canRenew($active)), 422, 'Esta membresía no admite renovación por este medio.');
             if (! $renew && $user->hasActiveMembership()) {
                 throw ValidationException::withMessages(['payment' => 'Tu membresía ya está activa.']);
             }
+            $offer = app(MembershipOffer::class)->terms();
             $payment = MembershipBankPayment::create(['user_id' => $user->id, 'reference' => (string) Str::uuid(),
-                'checkout_event_id' => (string) Str::uuid(), 'checkout_at' => now(), 'status' => 'awaiting_payment', 'amount' => number_format((float)config('jakawi.membership.price_bob'),2,'.',''),
-                'payment_provider'=>app(\App\Payments\CobraFacil::class)->ready() ? 'cobrafacil' : 'manual',
-                'purchase_terms'=>['duration_days'=>(int)config('jakawi.membership.duration_days'), 'product_key'=>config('jakawi.membership.product_key'), 'currency'=>config('jakawi.membership.currency')]]);
+                'checkout_event_id' => (string) Str::uuid(), 'checkout_at' => now(), 'status' => 'awaiting_payment',
+                'buyer_name' => $user->name, 'buyer_email' => $user->email, 'amount' => $offer['amount'],
+                'payment_provider' => app(\App\Payments\CobraFacil::class)->ready() ? 'cobrafacil' : 'manual',
+                'purchase_terms' => $offer + app(MembershipGuestCheckout::class)->context(request())]);
             $origin = app(\App\Services\Commercial\MembershipAcquisition::class)->fixUser($user, request()->user()?->id === $user->id ? request() : null, 'purchase');
             app(\App\Services\Commercial\MembershipAcquisition::class)->purchase($payment, $origin, $user);
             // Durable canonical event, even if an advertising provider is not configured.
@@ -109,7 +111,7 @@ class MembershipBankCheckout
             abort_unless(in_array($payment->status, ($automatic ? ['awaiting_payment', 'under_review', 'PAYMENT_REPORTED'] : ['under_review', 'PAYMENT_REPORTED']), true), 422, 'El pago no está en revisión.');
             app(GatewayCheckout::class)->assertManual($payment);
             $movement = DB::table('membership_bank_movements')->where('id', $movementId)->lockForUpdate()->first();
-            abort_unless($movement && ! $movement->reconciliation_hold && (float) $movement->debit === 0.0 && $movement->amount === '100.00', 422, 'El ingreso debe ser exactamente Bs 100.');
+            abort_unless($movement && ! $movement->reconciliation_hold && (float) $movement->debit === 0.0 && $movement->amount === $payment->amount, 422, 'El importe debe coincidir con la orden.');
             app(BankPaymentReference::class)->forMembership($movement);
             abort_if(MembershipBankPayment::where('bank_movement_id', $movementId)->exists(), 422, 'Movimiento ya utilizado.');
             if ($strongOnly) {
@@ -119,7 +121,7 @@ class MembershipBankCheckout
             abort_unless($user->global_subject_id, 422, 'Falta la identidad global del comprador.');
             abort_if($user->hasActiveMembership(), 422, 'El comprador ya tiene membresía activa.');
             // Existing operational activation service; no conversion/reward recorder.
-            $activate = fn () => app(MembershipService::class)->activate($user, $admin, null, 'bank_qr', $payment->reference, null, '100.00');
+            $activate = fn () => app(MembershipService::class)->activate($user, $admin, null, 'bank_qr', $payment->reference, null, $payment->amount, $payment->purchase_terms['duration_days'] ?? 365, $payment->purchase_terms['duration_months'] ?? 0);
             $membership = $payment->origin === 'CLUB' && $payment->identity_status !== 'linked'
                 ? Membership::withoutEvents($activate) : $activate();
             $payment->update(['status' => 'approved', 'user_id' => $user->id, 'bank_movement_id' => $movementId, 'membership_id' => $membership->id,
@@ -150,28 +152,33 @@ class MembershipBankCheckout
     public function approveProvider(MembershipBankPayment $payment, \App\Models\GatewayPayment $gateway): void
     {
         if ($payment->status === 'approved') return;
-        $user = User::lockForUpdate()->findOrFail($payment->user_id);
+        $guest = $payment->user_id === null;
+        $user = $guest ? app(PaidAccount::class)->resolve($payment->buyer_name, $payment->buyer_email) : User::lockForUpdate()->findOrFail($payment->user_id);
         abort_unless($payment->origin !== 'CLUB' && $payment->user_id === $gateway->beneficiary_id
             && $gateway->status === 'PAID' && $payment->amount === $gateway->amount, 422);
         $terms = $payment->purchase_terms;
-        abort_unless(is_array($terms) && ($terms['currency'] ?? null) === 'BOB' && ($terms['duration_days'] ?? 0) > 0, 422);
-        $membership = app(MembershipService::class)->activatePurchase($user, $payment->reference, $payment->amount, (int)$terms['duration_days']);
-        $payment->update(['status'=>'approved','payment_provider'=>'cobrafacil','membership_id'=>$membership->id,
-            'payment_confirmed_at'=>$gateway->paid_at,'reviewed_at'=>now(),'activated_at'=>now()]);
+        abort_unless(is_array($terms) && ($terms['currency'] ?? null) === 'BOB' && (($terms['duration_months'] ?? 0) === 12 || ($terms['duration_days'] ?? 0) > 0), 422);
+        $membership = app(MembershipService::class)->activatePurchase($user, $payment->reference, $payment->amount, (int)($terms['duration_days'] ?? 0), (int)($terms['duration_months'] ?? 0), $gateway->paid_at);
+        $payment->update(['user_id'=>$user->id,'status'=>'approved','payment_provider'=>'cobrafacil','membership_id'=>$membership->id,
+            'payment_confirmed_at'=>$gateway->paid_at,'reviewed_at'=>now(),'activated_at'=>$membership->payment_reference === $payment->reference ? $membership->starts_at : now()]);
+        if ($guest) {
+            $gateway->update(['beneficiary_id' => $user->id]);
+            app(\App\Services\Commercial\MembershipAcquisition::class)->identityLinked($payment, $user);
+        }
         $eventId = 'com:membership:'.$payment->reference.':activated';
         DB::table('commercial_outbox')->insertOrIgnore(['event_id'=>$eventId, 'raw_body'=>json_encode([
             'schema_version'=>1,'event_id'=>$eventId,'event_type'=>'membership.activated','global_subject_id'=>$user->global_subject_id,
             'membership_reference'=>(string)$membership->id,'com_reference'=>['type'=>'membership','id'=>(string)$membership->id],
-            'payment_reference'=>$payment->reference,'occurred_at'=>now()->toRfc3339String()], JSON_THROW_ON_ERROR),
+            'payment_reference'=>$payment->reference,'occurred_at'=>$payment->activated_at->toRfc3339String()], JSON_THROW_ON_ERROR),
             'status'=>'PENDING','attempts'=>0,'created_at'=>now(),'updated_at'=>now()]);
-        DB::afterCommit(fn () => $user->notify(new MembershipBankActivated($payment->reference)));
+        \App\Jobs\SendPurchaseAccess::dispatch('membership', $payment->id)->beforeCommit();
         AuditLog::create(['action'=>'membership_bank_approved','subject_type'=>MembershipBankPayment::class,'subject_id'=>$payment->id,
             'metadata'=>['provider'=>'cobrafacil','payment_id'=>$gateway->payment_id,'membership_id'=>$membership->id]]);
     }
 
     public function match(MembershipBankPayment $payment): array
     {
-        $available = DB::table('membership_bank_movements')->where('amount', '100.00')->where('debit', 0)->where('reconciliation_hold', false)
+        $available = DB::table('membership_bank_movements')->where('amount', $payment->amount)->where('debit', 0)->where('reconciliation_hold', false)
             ->whereNotIn('id', MembershipBankPayment::whereNotNull('bank_movement_id')->select('bank_movement_id'));
         $exact = $payment->declared_reference ? (clone $available)->where('reference', $payment->declared_reference)->orderBy('id')->get() : collect();
         if ($exact->isNotEmpty()) {

@@ -20,14 +20,21 @@ class MembershipBankController extends Controller
 {
     public function show(Request $request, MembershipBankCheckout $checkout)
     {
-        if (! $request->user()) {
-            // Use the existing allowed membership return path without changing SSO.
-            $request->session()->put('url.intended', url('/membresia?checkout=bank'));
-
-            return redirect('/login');
+        if ($request->header('X-Inertia')) return \Inertia\Inertia::location($request->fullUrl());
+        $guests = app(\App\Services\MembershipGuestCheckout::class);
+        $guests->capture($request);
+        $payment = $guests->current($request);
+        if ($payment?->status === 'approved' && !$request->filled('orden') && $request->user() && !$request->user()->hasActiveMembership()) $payment = null;
+        if (!$payment && $request->user()?->hasActiveMembership()) {
+            $membership = $request->user()->activeMembership()->first();
+            return response()->view('membership-bank.active', ['membership' => $membership,
+                'canRenew' => app(\App\Services\MembershipOffer::class)->canRenew($membership)])->header('Cache-Control', 'private, no-store');
         }
-        $payment = $checkout->start($request->user());
-
+        if (!$payment && !$request->user()) {
+            return response()->view('membership-bank.guest', ['offer' => app(\App\Services\MembershipOffer::class)->current()])->header('Cache-Control', 'private, no-store');
+        }
+        $payment ??= $checkout->start($request->user());
+        $request->session()->put('membership.checkout_reference', $payment->reference);
         $metaBrowser = null;
         if ($payment->wasRecentlyCreated) {
             $event = AnalyticsEvent::where('event_id', $payment->checkout_event_id)->first();
@@ -38,7 +45,34 @@ class MembershipBankController extends Controller
             }
         }
 
-        return response()->view('membership-bank.checkout', ['gateway'=>app(\App\Services\GatewayCheckout::class)->view($payment), 'buyer' => $request->user(), 'recipient' => app(MembershipBankQr::class)->recipient(), 'metaBrowser' => $metaBrowser, 'payment' => $payment, 'ready' => $checkout->ready(), 'active' => $payment->membership?->isActive() ?? false])->header('Cache-Control', 'private, no-store');
+        return response()->view('membership-bank.checkout', ['gateway'=>app(\App\Services\GatewayCheckout::class)->view($payment), 'buyer' => (object) ['name' => $payment->buyer_name ?: $payment->user?->name, 'email' => $payment->buyer_email ?: $payment->user?->email], 'recipient' => app(MembershipBankQr::class)->recipient(), 'metaBrowser' => $metaBrowser, 'payment' => $payment, 'ready' => $payment->payment_provider === 'cobrafacil' || $checkout->ready($payment->amount), 'active' => $payment->membership?->isActive() ?? false, 'ownsAccount' => $request->user()?->id === $payment->user_id && $payment->user_id !== null, 'returnUrl' => $guests->destination($payment, $request)])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function start(Request $request)
+    {
+        $payment = app(\App\Services\MembershipGuestCheckout::class)->create($request);
+        if ($payment->payment_provider === 'cobrafacil' && $payment->status === 'awaiting_payment') app(\App\Services\GatewayCheckout::class)->generate($payment);
+        return redirect('/membresia/checkout?orden='.$payment->reference);
+    }
+
+    public function access(Request $request, MembershipBankPayment $payment)
+    {
+        abort_unless($request->hasValidSignature() && $payment->status === 'approved' && $payment->user_id
+            && is_string($request->query('claim')) && $payment->claim_hash
+            && hash_equals($payment->claim_hash, hash('sha256', $request->query('claim'))), 403);
+        $request->session()->put('membership.orders.'.$payment->id, true);
+        return app(\App\Services\PaidAccount::class)->fromMail($request, $payment->user, '/membresia/checkout?orden='.$payment->reference);
+    }
+
+    public function emailAccess(Request $request, MembershipBankPayment $payment)
+    {
+        app(\App\Services\MembershipGuestCheckout::class)->authorize($request, $payment);
+        abort_unless($payment->status === 'approved', 422);
+        if (!$payment->access_email_sent_at || \Carbon\Carbon::parse($payment->access_email_sent_at)->lt(now()->subMinutes(2))) {
+            $payment->update(['access_email_sent_at' => null]);
+            \App\Jobs\SendPurchaseAccess::dispatch('membership', $payment->id);
+        }
+        return back()->with('status', 'El acceso se enviará al correo indicado en la compra.');
     }
 
     public function qr(Request $request, MembershipBankQr $qr)
@@ -58,7 +92,7 @@ class MembershipBankController extends Controller
         $data = $request->validate([
             'payment_confirmed' => ['required', 'accepted'],
             'payment_reference' => ['required', 'uuid'],
-        ], ['payment_confirmed' => 'Confirma que ya realizaste la transferencia de Bs 100 para esta membresía.']);
+        ], ['payment_confirmed' => 'Confirma que ya realizaste la transferencia del importe de esta orden.']);
         abort_unless($checkout->ready(), 422, 'Los cobros aún no están habilitados.');
         // A delayed POST must never start another checkout after bank approval.
         $payment = MembershipBankPayment::where('user_id', $request->user()->id)->where('reference', $data['payment_reference'])->firstOrFail();

@@ -34,7 +34,7 @@ class AdminSalesController extends Controller
     public function create(Request $request): Response
     {
         $purchaseRequest = $request->integer('membership_purchase_request_id') ? \App\Models\MembershipPurchaseRequest::query()->whereKey($request->integer('membership_purchase_request_id'))->where('status', 'REQUESTED')->with('user:id,name,email')->firstOrFail() : null;
-        return Inertia::render('admin/sales/create', ['customers' => $this->customers($request), 'membership' => config('jakawi.membership'), 'purchaseRequest' => $purchaseRequest]);
+        return Inertia::render('admin/sales/create', ['customers' => $this->customers($request), 'membership' => ['price_bob' => app(\App\Services\MembershipOffer::class)->current()['amount'], 'duration_days' => config('jakawi.membership.duration_days'), 'duration_months' => 12], 'purchaseRequest' => $purchaseRequest]);
     }
 
     public function store(Request $request, CustomerAccountService $customers, MembershipPurchaseService $purchases)

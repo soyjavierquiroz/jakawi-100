@@ -373,6 +373,17 @@ Route::get('/{partner:slug}', [PublicController::class, 'partners'])->where('par
 Route::post('/media/uploads', [\App\Http\Controllers\MediaUploadController::class, 'store'])->middleware(['auth', 'throttle:30,1'])->name('media.uploads');
 
 // COM is the sole authority for bank membership checkout and reconciliation.
+Route::get('/membresia/checkout/login', function (\Illuminate\Http\Request $request) {
+    $payment = app(\App\Services\MembershipGuestCheckout::class)->current($request);
+    $path = '/membresia/checkout'.($payment ? '?orden='.$payment->reference : '');
+    $request->session()->put('purchase.auth_return', $path);
+    $request->session()->put('url.intended', url($path));
+    return redirect('/login');
+});
+Route::post('/membresia/checkout', [\App\Http\Controllers\MembershipBankController::class,'start'])->middleware('throttle:10,1');
+Route::get('/membresia/checkout/acceso/{payment:reference}', [\App\Http\Controllers\MembershipBankController::class,'access'])->middleware('throttle:20,1')->name('membership.checkout.access');
+Route::post('/membresia/checkout/{payment}/acceso', [\App\Http\Controllers\MembershipBankController::class,'emailAccess'])->middleware('throttle:3,10');
+Route::get('/api/membresia/oferta', fn () => response()->json(app(\App\Services\MembershipOffer::class)->current())->header('Cache-Control', 'public, max-age=30'));
 Route::get('/membresia/checkout', [\App\Http\Controllers\MembershipBankController::class,'show'])->middleware('throttle:30,1')->name('membership.checkout');
 Route::middleware(['auth','throttle:30,1'])->group(function () {
     Route::view('/membresia/checkout/privacidad-comprobante','membership-bank.receipt-privacy')->name('membership.checkout.receipt-privacy');

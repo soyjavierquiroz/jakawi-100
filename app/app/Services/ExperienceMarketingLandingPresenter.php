@@ -43,13 +43,10 @@ class ExperienceMarketingLandingPresenter
             $action = ['label' => ! $experience->isPublished() ? 'NO DISPONIBLE' : ($experience->catalog_visibility === 'upcoming' ? 'EN PREPARACIÓN' : ($past ? 'FINALIZADA' : (! $next ? 'NO HAY PRÓXIMAS FECHAS' : 'RESERVA NO DISPONIBLE'))), 'href' => '#condiciones', 'kind' => 'unavailable', 'sessionId' => null];
         } elseif ($reservation) {
             $action['label'] = 'VER MI RESERVA';
-        } elseif ($internal && $sessions->count() === 1 && ! $request->user()) {
-            $action = ['label' => 'QUIERO IR', 'href' => route('experiences.reservations.store', $experience), 'kind' => 'guest', 'sessionId' => $next['id']];
-        } elseif ($internal && ! $member && $request->user()) {
-            // Multiple sessions must be selected in Product Detail before entering membership.
-            $action = ['label' => $sessions->count() === 1 ? 'ACTIVAR MEMBRESÍA' : 'ELEGIR FECHA Y ACTIVAR MEMBRESÍA',
-                'href' => $sessions->count() === 1 ? '/membresia?'.http_build_query(['journey' => 'EXPERIENCE', 'action' => 'RESERVE', 'resource_id' => $experience->id, 'experience_session_id' => $next['id']]) : $native,
-                'kind' => $sessions->count() === 1 ? 'membership' : 'native', 'sessionId' => null];
+        } elseif ($internal && !$member) {
+            $action = ['label' => $sessions->count() === 1 ? 'ACTIVAR MEMBRESÍA' : 'ELEGIR FECHA',
+                'href' => $sessions->count() === 1 ? '/membresia/checkout?'.http_build_query(['journey'=>'EXPERIENCE','action'=>'RESERVE','resource_id'=>$experience->id,'experience_session_id'=>$next['id'],'landing_presentation_id'=>$landing->id]) : $native,
+                'kind' => $sessions->count() === 1 ? 'checkout' : 'choose_session', 'sessionId' => null];
         } elseif (! $request->user()) {
             $action['label'] = 'QUIERO IR';
         }

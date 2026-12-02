@@ -89,7 +89,7 @@ export default function BenefitShow({
         membershipEligible &&
         locations.length > 0;
     const [processing, setProcessing] = useState(false);
-    const membershipUrl = `/membresia?journey=BENEFIT&action=REDEEM&resource_id=${benefit.id}${locationId ? `&location_id=${locationId}` : ''}${landingId ? `&landing_presentation_id=${landingId}` : ''}`;
+    const membershipUrl = `/membresia/checkout?journey=BENEFIT&action=REDEEM&resource_id=${benefit.id}${locationId ? `&location_id=${locationId}` : ''}${landingId ? `&landing_presentation_id=${landingId}` : ''}`;
     const beginAuth = (login = false) => {
         membershipIntent();
         router.get(`/beneficios/${benefit.slug}/canjear`, {
@@ -106,7 +106,9 @@ export default function BenefitShow({
                 type="button"
                 onClick={() => {
                     membershipIntent();
-                    if (!auth.user) {
+                    if (!membershipEligible) {
+                        setConfirming(true);
+                    } else if (!auth.user) {
                         beginAuth();
                     } else {
                         setConfirming(true);
@@ -123,8 +125,7 @@ export default function BenefitShow({
             {!auth.user && (
                 <div className="mt-2 text-center text-sm leading-5">
                     <p className="text-muted-foreground">
-                        Crea tu cuenta en menos de un minuto y continúa aquí
-                        mismo.
+                        {requiresMembership ? 'Activa tu membresía sin registro previo y continúa aquí.' : 'Crea tu cuenta gratuita y continúa aquí mismo.'}
                     </p>
                     <button
                         type="button"
@@ -246,13 +247,14 @@ export default function BenefitShow({
                         type="button"
                         onClick={() => {
                             if (!locationId || processing) return;
-                            if (!auth.user) {
+                            if (!membershipEligible) {
+                                window.location.assign(membershipUrl);
+                            } else if (!auth.user) {
                                 router.get(
                                     `/beneficios/${benefit.slug}/canjear`,
                                     { location_id: locationId },
                                 );
-                            } else if (!membershipEligible) {
-                                router.visit(membershipUrl);
+
                             } else {
                                 router.post(
                                     `/beneficios/${benefit.slug}/canjear`,

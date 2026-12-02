@@ -38,6 +38,7 @@ class BenefitMarketingLandingPresenter
         $action = match (true) {
             !$available => ['label'=>$props['availability']['reason'], 'href'=>'#condiciones', 'kind'=>'unavailable'],
             $grantOnly => ['label'=>'VER MI PREMIO', 'href'=>$props['rewardUrl'] ?? $native, 'kind'=>'native'],
+            $requiresMembership && !$props['hasActiveMembership'] => ['label'=>'ACTIVAR MEMBRESÍA','href'=>'/membresia/checkout?'.http_build_query(['journey'=>'BENEFIT','action'=>'REDEEM','resource_id'=>$benefit->id,'landing_presentation_id'=>$landing->id]), 'kind'=>'checkout'],
             !$request->user() => ['label'=>'QUIERO ESTE BENEFICIO','href'=>route('redemptions.start',$benefit), 'kind'=>'guest'],
             $requiresMembership && !$props['hasActiveMembership'] => ['label'=>'QUIERO MI BENEFICIO','href'=>'#condiciones', 'kind'=>'membership'],
             default => ['label'=>'USAR BENEFICIO','href'=>'#condiciones','kind'=>'native'],

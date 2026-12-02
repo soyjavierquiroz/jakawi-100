@@ -108,6 +108,10 @@ class DigitalOrderController extends Controller
     {
         if (! $request->hasValidSignature()) return Inertia::render('digital/recover')->toResponse($request)->setStatusCode(403)->header('Cache-Control','private, no-store');
         $guests->recover($request, $order, $token);
+        $accountLink = DB::table('digital_order_links')->where('digital_order_id', $order->id)->where('token_hash', hash('sha256', $token))
+            ->where('purpose', 'account')->whereNotNull('sent_at')->where('expires_at', '>', now())->exists();
+        if ($accountLink && $order->user_id) return app(\App\Services\PaidAccount::class)->fromMail($request, $order->user, $guests->orderPath($order));
+
         if ($order->user_id && $request->user()?->id !== $order->user_id && ! $order->hasEmailBeneficiary()) {
             $request->session()->put('digital.auth_return', $guests->orderPath($order));
             return redirect('/login');
@@ -118,6 +122,11 @@ class DigitalOrderController extends Controller
     public function email(Request $request, DigitalOrder $order, DigitalGuestCheckout $guests)
     {
         $guests->authorize($request, $order);
+        if ($order->accessAuthorized() && $order->user_id) {
+            $log = $order->notification_log ?? [];
+            if (!isset($log['account_access']) || \Carbon\Carbon::parse($log['account_access'])->lt(now()->subMinutes(2))) { unset($log['account_access']); $order->update(['notification_log' => $log]); \App\Jobs\SendPurchaseAccess::dispatch('digital', $order->id); }
+            return back()->with('success', 'El acceso se enviará al correo de tu compra.');
+        }
         $sent = $guests->sendConfirmation($order, true);
         return back()->with($sent ? 'success' : 'error', $sent ? 'El enlace está en la cola de envío. Revisa tu correo en unos instantes.' : 'El correo no está disponible ahora. Guarda tu enlace privado y vuelve a intentarlo.');
     }

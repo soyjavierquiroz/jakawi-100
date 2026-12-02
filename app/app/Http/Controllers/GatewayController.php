@@ -30,8 +30,8 @@ class GatewayController extends Controller
 
     public function membership(Request $request, MembershipBankPayment $payment, GatewayCheckout $checkout)
     {
-        abort_unless($payment->user_id === $request->user()->id && $payment->origin !== 'CLUB', 404);
-        return $this->action($request, $payment, $checkout, '/membresia/checkout');
+        app(\App\Services\MembershipGuestCheckout::class)->authorize($request, $payment);
+        return $this->action($request, $payment, $checkout, '/membresia/checkout?orden='.$payment->reference);
     }
 
     private function action(Request $request, DigitalOrder|MembershipBankPayment $order, GatewayCheckout $checkout, string $path)

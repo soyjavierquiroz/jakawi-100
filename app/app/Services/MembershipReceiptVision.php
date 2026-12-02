@@ -133,7 +133,7 @@ class MembershipReceiptVision
             return true;
         } // Existing, manually declared payments retain their rules.
         $data = $payment->extraction_json ?? [];
-        if (! in_array($payment->extraction_status, ['completed', 'manual'], true) || ($data['amount'] ?? null) !== '100.00' || ($data['currency'] ?? null) !== 'BOB') {
+        if (! in_array($payment->extraction_status, ['completed', 'manual'], true) || ($data['amount'] ?? null) !== $payment->amount || ($data['currency'] ?? null) !== 'BOB') {
             return false;
         }
         if ($payment->extraction_status !== 'manual' && ($data['confidence'] ?? null) !== 'high') {

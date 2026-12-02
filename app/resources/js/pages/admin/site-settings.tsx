@@ -1,10 +1,14 @@
 import { useForm } from '@inertiajs/react';
 import AdminLayout from './layout';
 
-export default function SiteSettings({ showDemoBanner }: { showDemoBanner: boolean }) {
-    const form = useForm({ show_demo_banner: showDemoBanner });
-    return <AdminLayout title="Configuración editorial">
+export default function SiteSettings({ showDemoBanner, membershipOffer }: { showDemoBanner: boolean; membershipOffer: { amount: string } }) {
+    const form = useForm({ show_demo_banner: showDemoBanner, membership_amount: membershipOffer.amount });
+    return <AdminLayout title="Configuración">
         <form className="max-w-xl rounded-[var(--radius-card)] border border-border bg-surface p-5" onSubmit={event => { event.preventDefault(); form.put('/admin/settings', { preserveScroll: true }); }}>
+            <h2 className="mb-4 text-xl font-bold">Membresía JAKAWI CLUB</h2>
+            <label className="grid gap-2 font-semibold">Precio anual (BOB)<input type="number" min="1" max="99999.99" step="0.01" required value={form.data.membership_amount} onChange={event => form.setData('membership_amount', event.target.value)} className="min-h-12 rounded-xl border border-border bg-background px-4" /></label>
+            <p className="my-3 text-sm text-muted-foreground">12 meses calendario. El nuevo precio se aplica a nuevas órdenes; las compras y membresías anteriores conservan sus condiciones.</p>
+            {form.errors.membership_amount && <p role="alert" className="text-destructive">{form.errors.membership_amount}</p>}
             <label className="flex min-h-11 cursor-pointer items-center justify-between gap-5 font-semibold">
                 Mostrar franja superior de DEMO
                 <input type="checkbox" role="switch" checked={form.data.show_demo_banner} onChange={event => form.setData('show_demo_banner', event.target.checked)} className="size-6 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand" />

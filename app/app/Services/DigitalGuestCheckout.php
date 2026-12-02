@@ -73,7 +73,7 @@ class DigitalGuestCheckout
         $id = DB::table('digital_order_links')->insertGetId(['digital_order_id'=>$order->id,
             'token_hash'=>hash('sha256', $token), 'purpose'=>$purpose, 'expires_at'=>$expires,
             'created_at'=>now(), 'updated_at'=>now()]);
-        return ['id'=>$id, 'url'=>URL::temporarySignedRoute('digital.orders.recover', $expires, ['order'=>$order->reference, 'token'=>$token])];
+        return ['id'=>$id, 'token'=>$token, 'url'=>URL::temporarySignedRoute('digital.orders.recover', $expires, ['order'=>$order->reference, 'token'=>$token])];
     }
 
     public function recoveryUrl(Request $request, DigitalOrder $order): string
@@ -203,7 +203,7 @@ class DigitalGuestCheckout
 
     public function notifyReady(DigitalOrder $order): void
     {
-        if (! $this->mailReady() || ! $order->user_id) return;
+        if (! $this->mailReady() || ! $order->user_id || $order->user?->purchase_access_pending) return;
         \App\Jobs\SendDigitalOrderEmail::dispatch($order->id, url('/mi-jakawi/productos-digitales'), 'ready');
     }
 }

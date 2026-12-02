@@ -39,7 +39,7 @@ class GatewayCheckout
         $digital = $order instanceof DigitalOrder;
         // Digital buyer_name is the immutable beneficiary snapshot, including
         // purchases made for a member by email. Never derive a name from email.
-        $name = $digital && filled($order->buyer_name) ? $order->buyer_name : $order->user?->name;
+        $name = $digital && filled($order->buyer_name) ? $order->buyer_name : ($order->buyer_name ?: $order->user?->name);
         $name = trim(preg_replace('/[^A-Z -]/', ' ', $this->descriptionText($name ?? '')), ' -');
         $name = preg_replace('/(?<![A-Z])-(?![A-Z])/', ' ', $name);
         $words = preg_split('/\s+/', $name, -1, PREG_SPLIT_NO_EMPTY);
@@ -217,7 +217,9 @@ class GatewayCheckout
                 abort_if($this->paid($locked), 409, 'Pago confirmado.');
                 if ($locked instanceof DigitalOrder) abort_if($locked->payments()->where('status','under_review')->exists(), 422, 'Tu pago está en revisión.');
                 else abort_unless(in_array($locked->status,['awaiting_payment','rejected']), 422, 'Tu pago está en revisión.');
-                if ($method === 'manual' && $locked instanceof MembershipBankPayment && $locked->user->hasActiveMembership()) abort(422, 'La renovación requiere confirmación automática. Contacta con soporte para otra forma de pago.');
+                if ($method === 'manual' && $locked instanceof MembershipBankPayment) abort_unless(app(MembershipBankQr::class)->readyForAmount($locked->amount), 422, 'El respaldo manual no corresponde al importe de esta orden. Contacta con soporte.');
+                if ($method === 'manual' && $locked instanceof MembershipBankPayment && !$locked->user_id) abort(422, 'Para usar el respaldo manual, ingresa con tu cuenta o contacta con soporte. Tu orden se conserva.');
+                if ($method === 'manual' && $locked instanceof MembershipBankPayment && $locked->user?->hasActiveMembership()) abort(422, 'La renovación requiere confirmación automática. Contacta con soporte para otra forma de pago.');
                 if ($method === 'manual' && $locked instanceof DigitalOrder) abort_unless(app(DigitalProductQr::class)->orderReady($locked), 422, 'El QR manual de esta orden no está disponible; contacta con soporte.');
                 $locked->update(['payment_provider'=>$method]);
             });

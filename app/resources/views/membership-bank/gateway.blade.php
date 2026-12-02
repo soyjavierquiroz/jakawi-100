@@ -1,7 +1,7 @@
 <div class="payment-state" aria-live="polite">
 <h2 id="gateway-title">{{ match($gateway['status']) { 'PENDING' => 'Esperando tu pago', 'EXPIRED' => 'El QR venció', 'CANCELLED' => 'Este cobro fue cancelado', default => 'Confirma tu orden de membresía' } }}</h2>
 <p id="gateway-pending" @if($gateway['status'] !== 'PENDING') hidden @endif>Todavía no registramos un pago para esta orden</p>
-<p>Membresía JAKAWI · {{$payment->purchase_terms['duration_days'] ?? config('jakawi.membership.duration_days')}} días</p>
+<p>Membresía JAKAWI · @if(($payment->purchase_terms['duration_months'] ?? null) === 12)12 meses calendario@else{{$payment->purchase_terms['duration_days'] ?? config('jakawi.membership.duration_days')}} días@endif</p>
 <p class="payment-price">Bs {{$payment->amount}} <span>BOB</span></p>
 <p class="discovery-eyebrow text-brand">PASO 1 — PAGA CON ESTE QR</p>
 @if($gateway['qr'])
@@ -18,6 +18,6 @@
 <div class="payment-notice"><p class="discovery-eyebrow text-brand">PASO 2 — ESTAMOS CONFIRMANDO TU PAGO</p><span aria-hidden="true" class="payment-state-icon">◷</span><p>Cuando tu banco confirme el pago, continuaremos automáticamente.</p></div>
 <p class="discovery-eyebrow text-brand">PASO 3 — TU MEMBRESÍA DISPONIBLE</p><p>Encontrarás tus beneficios en Mi JAKAWI.</p>
 <div id="gateway-error" role="alert" @if(!$gateway['error']) hidden @endif><p>No pudimos comprobar el pago en este momento</p><p>No pudimos actualizar el estado. Volveremos a comprobarlo</p></div>
-<form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="manual"><button class="payment-text-link">OTRA FORMA DE PAGO</button></form>
+@if($payment->user_id)<form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="manual"><button class="payment-text-link">OTRA FORMA DE PAGO</button></form>@else<p class="payment-small">Si necesitas otra forma de pago, <a href="/membresia/checkout/login?orden={{$payment->reference}}" class="payment-text-link">ingresa con tu cuenta</a> o contacta con soporte. Conserva la referencia de tu orden.</p>@endif
 </div>
 <script type="application/json" id="gateway-status-context">{!! json_encode(['gateway'=>$gateway,'endpoint'=>'/membresia/checkout/'.$payment->id.'/pago'], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>

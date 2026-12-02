@@ -7,12 +7,17 @@
 <section class="payment-intro"><p class="discovery-eyebrow text-brand">MEMBRESÍA JAKAWI</p><h1>Activa tu membresía</h1><p class="payment-subtitle">Tu próximo paso para vivir más tu ciudad.</p><div class="payment-price">Bs {{$payment->amount}} <span>BOB</span></div></section>
 @if(($gateway['method'] ?? '') !== 'cobrafacil' && ($gateway['available'] ?? false) && $payment->status==='awaiting_payment')<form method="post" action="/membresia/checkout/{{$payment->id}}/pago">@csrf<input type="hidden" name="action" value="cobrafacil"><button class="discovery-primary-action">PAGAR CON COBRAFÁCIL</button></form>@endif
 <div class="payment-grid"><div class="payment-summary">
-<section class="payment-card" aria-labelledby="buyer-title"><p id="buyer-title" class="discovery-eyebrow text-muted-foreground">Esta membresía será para</p><h2 class="payment-buyer">{{trim($buyer->name) ?: 'Completa tu nombre'}}</h2><p class="payment-email">{{$buyer->email}}</p>@if(count(preg_split('/\s+/',trim($buyer->name),-1,PREG_SPLIT_NO_EMPTY)) < 2)<a class="payment-text-link" href="/settings/profile">Completar mi nombre en el perfil →</a>@endif<div class="payment-reference"><span>Referencia de compra</span><div><code id="purchase-reference">{{$payment->reference}}</code><button type="button" id="copy-reference" class="payment-copy" aria-label="Copiar referencia de compra">Copiar</button></div><span id="copy-status" role="status" aria-live="polite"></span></div></section>
+<section class="payment-card" aria-labelledby="buyer-title"><p id="buyer-title" class="discovery-eyebrow text-muted-foreground">Esta membresía será para</p><h2 class="payment-buyer">{{trim($buyer->name) ?: 'Completa tu nombre'}}</h2><p class="payment-email">{{$buyer->email}}</p>@if($ownsAccount && count(preg_split('/\s+/',trim($buyer->name),-1,PREG_SPLIT_NO_EMPTY)) < 2)<a class="payment-text-link" href="/settings/profile">Completar mi nombre en el perfil →</a>@endif<div class="payment-reference"><span>Referencia de compra</span><div><code id="purchase-reference">{{$payment->reference}}</code><button type="button" id="copy-reference" class="payment-copy" aria-label="Copiar referencia de compra">Copiar</button></div><span id="copy-status" role="status" aria-live="polite"></span></div></section>
 
 </div><section class="payment-card payment-operation" aria-live="polite">
 @if($payment->status==='approved')
-<div class="payment-state payment-state-success"><span class="payment-state-icon" aria-hidden="true">✓</span><p class="discovery-eyebrow">{{($gateway['method'] ?? '') === 'cobrafacil' ? '¡Pago confirmado!' : 'Pago confirmado'}}</p><h2>{{$active?'Tu membresía está activa':'Tu pago está conciliado'}}</h2><p>{{$active?'Ya puedes disfrutar de tu membresía. Encuentra tus beneficios en Mi JAKAWI.':'Consulta el estado actual de tu membresía en Mi JAKAWI.'}}</p><a href="/mi-jakawi" class="discovery-primary-action">Ir a Mi JAKAWI →</a></div>
-@if(($gateway['available'] ?? false) && $payment->membership?->type === 'standard')<form method="post" action="/membresia/checkout/renovar">@csrf<button class="discovery-secondary-action">RENOVAR MI MEMBRESÍA</button></form>@endif
+<div class="payment-state payment-state-success"><span class="payment-state-icon" aria-hidden="true">✓</span><p class="discovery-eyebrow">¡Pago confirmado!</p><h2>{{$active ? 'Tu membresía está activa' : 'Tu pago está confirmado'}}</h2>
+@if($payment->membership?->effectiveEndsAt())<p>Vigente hasta {{$payment->membership->effectiveEndsAt()->timezone('America/La_Paz')->format('d/m/Y')}}.</p>@endif
+@if($ownsAccount)
+@if($returnUrl)<a href="{{$returnUrl}}" class="discovery-primary-action">CONTINUAR DONDE ESTABA</a><p class="payment-small">Revisa la disponibilidad y confirma la acción para continuar.</p>@else<a href="/mi-jakawi" class="discovery-primary-action">IR A MI JAKAWI</a>@endif
+@else<p>Tu membresía está asociada al correo de esta compra. Te enviamos un enlace para activar o recuperar tu acceso; no necesitas repetir tus datos.</p><form method="post" action="/membresia/checkout/{{$payment->id}}/acceso">@csrf<button class="discovery-secondary-action">REENVIAR MI ACCESO</button></form><a href="/membresia/checkout/login?orden={{$payment->reference}}" class="payment-text-link">Ya tengo acceso · Ingresar</a>@endif
+</div>
+@if($ownsAccount && $payment->membership && app(\App\Services\MembershipOffer::class)->canRenew($payment->membership))<form method="post" action="/membresia/checkout/renovar">@csrf<button class="discovery-secondary-action">RENOVAR MI MEMBRESÍA</button></form>@endif
 @elseif(($gateway['method'] ?? '') === 'cobrafacil')
 @include('membership-bank.gateway')
 @elseif($payment->status==='PAYMENT_REPORTED')
@@ -24,8 +29,8 @@
 @if(!$ready)<div class="payment-state"><h2>El pago por QR estará disponible pronto</h2><p>Aún no habilitamos los cobros. Vuelve cuando el QR bancario esté disponible.</p></div>
 @else
 @if($payment->status!=='rejected')
-<div class="payment-recipient"><p class="discovery-eyebrow text-muted-foreground">Destinatario</p><p class="payment-recipient-name">{{$recipient}}</p><p class="payment-small">Confirma este destinatario en tu aplicación bancaria antes de efectuar el pago.</p><p class="discovery-eyebrow text-muted-foreground">Importe <strong class="text-foreground" style="text-transform:none">Bs 100</strong></p></div>
-<figure class="payment-qr"><img src="/membresia/checkout/qr" alt="QR bancario original para pagar Bs 100 por tu membresía JAKAWI" width="340" height="340"><figcaption>Escanea el QR o descárgalo para usarlo en tu app bancaria.</figcaption></figure>
+<div class="payment-recipient"><p class="discovery-eyebrow text-muted-foreground">Destinatario</p><p class="payment-recipient-name">{{$recipient}}</p><p class="payment-small">Confirma este destinatario en tu aplicación bancaria antes de efectuar el pago.</p><p class="discovery-eyebrow text-muted-foreground">Importe <strong class="text-foreground" style="text-transform:none">Bs {{$payment->amount}}</strong></p></div>
+<figure class="payment-qr"><img src="/membresia/checkout/qr" alt="QR bancario original para pagar Bs {{$payment->amount}} por tu membresía JAKAWI" width="340" height="340"><figcaption>Escanea el QR o descárgalo para usarlo en tu app bancaria.</figcaption></figure>
 <a href="/membresia/checkout/qr/descargar" class="discovery-secondary-action payment-download" download>↓ Descargar QR</a>
 @endif
 @if($payment->status==='rejected')
@@ -33,7 +38,7 @@
 @else
 <form id="payment-report" method="post" action="/membresia/checkout/aviso">@csrf
 <input type="hidden" name="payment_reference" value="{{$payment->reference}}">
-<label class="payment-confirmation" for="payment-confirmed"><input id="payment-confirmed" name="payment_confirmed" type="checkbox" value="1" required autocomplete="off"><span>Confirmo que ya realicé la transferencia de Bs 100 para activar la membresía JAKAWI de {{trim($buyer->name)}}.</span></label>
+<label class="payment-confirmation" for="payment-confirmed"><input id="payment-confirmed" name="payment_confirmed" type="checkbox" value="1" required autocomplete="off"><span>Confirmo que ya realicé la transferencia de Bs {{$payment->amount}} para activar la membresía JAKAWI de {{trim($buyer->name)}}.</span></label>
 <button id="report-payment" class="discovery-primary-action" disabled>Ya pagué · Registrar mi aviso</button></form>
 @endif
 @endif @endif

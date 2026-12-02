@@ -79,9 +79,9 @@ class MembershipOfferController extends Controller
         $analytics->record('membership_view');
 
         return Inertia::render('membresia', [
-            'price' => config('jakawi.membership.price_bob'),
-            'durationDays' => config('jakawi.membership.duration_days'),
-            'membership' => $membership ? ['ends_at' => $membership->ends_at, 'confirmed_savings' => $membership->confirmedSavings()] : null,
+            'price' => app(\App\Services\MembershipOffer::class)->current()['amount'],
+            'durationDays' => config('jakawi.membership.duration_days'), 'durationMonths' => 12,
+            'membership' => $membership ? ['ends_at' => $membership->effectiveEndsAt(), 'confirmed_savings' => $membership->confirmedSavings()] : null,
             'requestStatus' => $pending?->status,
             'returnIntent' => $completed ? ['id' => $completed->id, 'journey' => $completed->journey_type] : null,
         ]);
@@ -90,8 +90,7 @@ class MembershipOfferController extends Controller
     public function register(Request $request, PublicJourneyContinuation $continuation): RedirectResponse
     {
         $request->session()->put('url.intended', '/membresia');
-        $continuation->consume();
-        return redirect('/register');
+        return redirect('/membresia/checkout');
     }
 
     public function request(Request $request, PublicJourneyContinuation $continuation, AnalyticsTracker $analytics): RedirectResponse

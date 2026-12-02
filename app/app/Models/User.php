@@ -34,7 +34,7 @@ use Laravel\Passport\HasApiTokens;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'password', 'theme_preference', 'marketing_opt_in', 'marketing_opt_in_at', 'marketing_opt_in_source'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'purchase_access_pending'])]
 class User extends Authenticatable implements PasskeyUser, OAuthenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -185,6 +185,7 @@ class User extends Authenticatable implements PasskeyUser, OAuthenticatable
     protected function casts(): array
     {
         return [
+            'purchase_access_pending' => 'boolean',
             'email_verified_at' => 'datetime',
             'marketing_opt_in' => 'boolean',
             'marketing_opt_in_at' => 'datetime',

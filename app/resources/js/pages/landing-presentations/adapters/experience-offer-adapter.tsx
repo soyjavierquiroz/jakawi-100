@@ -111,6 +111,7 @@ export default function ExperienceOfferAdapter({
                 event.preventDefault();
                 return;
             }
+            if (['checkout', 'choose_session'].includes(copy.action.kind)) return;
             if (guest) {
                 event.preventDefault();
                 acquire();

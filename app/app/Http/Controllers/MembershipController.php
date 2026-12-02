@@ -81,7 +81,7 @@ class MembershipController extends Controller
             'membershipStatus' => app(MembershipStatus::class)->for($user),
             'membership' => $membership ? $this->serializeMembership($membership) : null,
             'membershipConfig' => [
-                'price_bob' => config('jakawi.membership.price_bob'),
+                'price_bob' => app(\App\Services\MembershipOffer::class)->current()['amount'],
                 'duration_days' => config('jakawi.membership.duration_days'),
             ],
             'valueStats' => [

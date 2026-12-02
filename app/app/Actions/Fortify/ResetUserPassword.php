@@ -22,6 +22,9 @@ class ResetUserPassword implements ResetsUserPasswords
             'password' => $this->passwordRules(),
         ])->validate();
 
+        if ($user->purchase_access_pending) {
+            $user->forceFill(['purchase_access_pending' => false, 'email_verified_at' => $user->email_verified_at ?? now()]);
+        }
         $user->forceFill([
             'password' => $input['password'],
         ])->save();

@@ -184,8 +184,10 @@ class DigitalCheckout
                 $order->access()->where('status','suspended')->update(['status'=>'active','revoked_at'=>null]);
                 DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->notifyEvent($order, 'restored', 'restored:'.$payment->id.':'.$payment->reconciliation_reviewed_at->timestamp));
             }
-            if ($order->user_id !== null) $this->grantPaidOrder($order->refresh(), $admin);
-            else DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->sendConfirmation($order));
+            $guestPurchase = $order->user_id === null;
+            if ($guestPurchase) app(PaidAccount::class)->digital($order);
+            $this->grantPaidOrder($order->refresh(), $admin);
+            if ($guestPurchase) \App\Jobs\SendPurchaseAccess::dispatch('digital', $order->id)->beforeCommit();
 
             return $order->refresh();
         });
@@ -205,8 +207,10 @@ class DigitalCheckout
         $order->update(['status'=>'confirmed','confirmed_at'=>$gateway->paid_at,'payment_provider'=>'cobrafacil']);
         $this->audit(null, 'digital_payment_confirmed', $order, ['payment_id'=>$payment->id,'provider'=>'cobrafacil']);
         app(DigitalMeasurement::class)->record('digital_purchase_confirmed', $order, $order);
-        if ($order->user_id !== null) $this->grantPaidOrder($order->refresh());
-        else DB::afterCommit(fn () => app(DigitalGuestCheckout::class)->sendConfirmation($order));
+        $guestPurchase = $order->user_id === null;
+        if ($guestPurchase) app(PaidAccount::class)->digital($order);
+        $this->grantPaidOrder($order->refresh());
+        if ($guestPurchase) \App\Jobs\SendPurchaseAccess::dispatch('digital', $order->id)->beforeCommit();
     }
 
     public function grantPaidOrder(DigitalOrder $order, ?User $actor = null): void

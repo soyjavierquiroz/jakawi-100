@@ -39,7 +39,7 @@ class JakawiBankReconciliation
         if ($m->reconciliation_hold || $import->processing_status !== 'processed' || !($meta['balance_verified'] ?? false) || ($meta['currency'] ?? '') !== 'BOB') {
             return $result('review_required', 'Identidad bancaria retenida o PDF sin validación íntegra de saldos y moneda.');
         }
-        if ($m->amount !== '100.00' || $m->credit !== '100.00') { return $result('review_required', 'Importe distinto de Bs 100.'); }
+        if ($m->amount <= 0 || $m->credit !== $m->amount) { return $result('review_required', 'El ingreso no es un crédito válido.'); }
         $text = self::normalized($m->description);
         $reversals = DB::table('membership_bank_movements')->where('account_key', $m->account_key)
             ->where(function($q) use($m) { $q->where('debit', $m->amount)->orWhereRaw("upper(description) ~ 'REVERS|ANUL|EXTORN|DEVOL'"); })->get();
@@ -102,7 +102,7 @@ class JakawiBankReconciliation
         }
         // Bidirectional uniqueness: a receipt or purchase reference cannot consume two credits.
         $compatible = 0;
-        foreach ($this->movements()->where('amount', '100.00')->get() as $other) {
+        foreach ($this->movements()->where('amount', $p->amount)->get() as $other) {
             $t = self::normalized($other->description);
             if ($this->contains($t, $p->reference) || $this->contains($t, $p->club_reference)
                 || ($p->declared_reference && ($other->reference === $p->declared_reference || $this->contains($t, $p->declared_reference)))
@@ -129,7 +129,7 @@ class JakawiBankReconciliation
         if (!$p->receipt_path || !in_array($p->extraction_status, ['completed','manual'], true)
             || !app(MembershipReceiptVision::class)->supportsStrongMatch($p)
             || empty($d['recipient']) || !app(MembershipReceiptVision::class)->recipientMatches($d['recipient'])
-            || $p->paid_date?->format('Y-m-d') !== $m->paid_date || $m->amount !== '100.00'
+            || $p->paid_date?->format('Y-m-d') !== $m->paid_date || $m->amount !== $p->amount
             || !$p->paid_time || !$m->paid_time) { return false; }
         $seconds = function ($time) {
             if (!preg_match('/\A([01]\d|2[0-3]):([0-5]\d):([0-5]\d)\z/', $time, $parts)) { return null; }
@@ -161,7 +161,7 @@ class JakawiBankReconciliation
 
     public function paymentReview(MembershipBankPayment $p): array
     {
-        $rows = $this->movements()->where('amount','100.00')
+        $rows = $this->movements()->where('amount',$p->amount)
             ->when($p->paid_date, fn($q)=>$q->where('paid_date',$p->paid_date->format('Y-m-d')))
             ->whereNotIn('id', MembershipBankPayment::whereNotNull('bank_movement_id')->select('bank_movement_id'))
             ->orderBy('paid_time')->limit(100)->get();

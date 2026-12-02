@@ -48,9 +48,10 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
                 </section>
                 <section aria-label="Precio y compra" className={`min-w-0 ${p.cover_url ? 'col-span-2 md:col-span-1 md:col-start-2' : ''}`}>
                     <div data-testid="product-prices" className="rounded-2xl border border-brand/15 bg-surface p-4 shadow-sm sm:p-5">
-                        <p className="text-xs font-bold tracking-[0.06em] text-brand">{hasDiscount ? 'PRECIO ESPECIAL PARA MIEMBROS' : 'PRECIO DEL PRODUCTO'}</p>
-                        <p className="mt-2 text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">{digitalMoney(hasDiscount ? p.member_price : p.public_price, p.currency)}</p>
+                        <p className="text-xs font-bold tracking-[0.06em] text-brand">{memberActive && hasDiscount ? 'TU PRECIO DE MIEMBRO' : 'PRECIO PÚBLICO'}</p>
+                        <p className="mt-2 text-4xl leading-none font-extrabold tracking-tight text-foreground sm:text-5xl">{digitalMoney(memberActive && hasDiscount ? p.member_price : p.public_price, p.currency)}</p>
                         {hasDiscount && <>
+                            {!memberActive && <p className="mt-2 text-sm">Precio miembro: <strong>{digitalMoney(p.member_price, p.currency)}</strong></p>}
                             <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-muted-foreground">Precio regular: <span className="font-bold text-foreground">{memberActive ? <s className="decoration-foreground/40">{digitalMoney(p.public_price, p.currency)}</s> : digitalMoney(p.public_price, p.currency)}</span></p>
                             <p className="mt-1 text-sm font-bold text-brand">Ahorras {digitalMoney(saving!.amount, p.currency)} ({saving!.percent}%) con membresía activa.</p>
                         </>}
@@ -59,6 +60,7 @@ export default function DigitalShow({ product: p, canCollect, authenticated, mem
                             {preview && <button type="button" disabled className={buyClass}>{buyLabel}</button>}
                         </div>
                     </div>
+                    {!memberActive && !preview && <p className="mt-3 text-sm text-muted-foreground">Compra con tu cuenta gratuita. <a href={`/membresia/checkout?producto=${encodeURIComponent(p.slug)}`} className="font-semibold text-brand underline">Conocer la membresía y volver a este producto</a></p>}
                     {!preview && giftAction?.kind === 'welcome' && <div className="mt-4"><h2 className="font-bold">Tu membresía incluye este regalo</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">Puedes activar este producto sin costo adicional y guardarlo en tu biblioteca digital.</p></div>}
                     {!preview && giftAction?.kind === 'welcome' && canBuy && <div className="mt-4">
                         <Link href={`/productos-digitales/${p.slug}/comprar`} className="inline-flex min-h-12 items-center rounded-xl border border-border px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">{buyLabel}</Link>

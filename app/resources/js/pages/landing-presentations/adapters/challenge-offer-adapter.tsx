@@ -83,8 +83,7 @@ export default function ChallengeOfferAdapter({
     const qualified =
         challengeProps.participation?.qualification_status === 'qualified';
     const membershipRequired =
-        qualified &&
-        challengeProps.challenge.reward_eligibility === 'ACTIVE_MEMBERS' &&
+        (challengeProps.challenge.participation_eligibility === 'ACTIVE_MEMBERS' || (qualified && challengeProps.challenge.reward_eligibility === 'ACTIVE_MEMBERS')) &&
         !challengeProps.isMember &&
         !grant;
     const closed = !challengeProps.canParticipate;
@@ -96,7 +95,7 @@ export default function ChallengeOfferAdapter({
               }
             : membershipRequired
               ? {
-                    href: `/membresia?journey=SOCIAL_CHALLENGE&action=PARTICIPATE&resource_id=${challengeProps.challenge.id}&landing_presentation_id=${presentation.id}`,
+                    href: `/membresia/checkout?journey=SOCIAL_CHALLENGE&action=PARTICIPATE&resource_id=${challengeProps.challenge.id}&landing_presentation_id=${presentation.id}`,
                     label: 'ACTIVAR MEMBRESÍA',
                 }
               : participating
@@ -144,6 +143,7 @@ export default function ChallengeOfferAdapter({
                 event.preventDefault();
                 return;
             }
+            if (membershipRequired) return;
             if (!auth.user && !closed) {
                 event.preventDefault();
                 acquire();

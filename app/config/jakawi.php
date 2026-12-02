@@ -36,7 +36,7 @@ return [
         'cities' => ['Cochabamba'],
     ],
     'membership' => [
-        'price_bob' => 100,
+        // Current commercial price lives in AppSetting membership_annual_offer.
         'duration_days' => 365,
         // YYYY-MM-DD in Bolivia; unset until the official launch is established.
         'official_launch_date' => env('JAKAWI_OFFICIAL_LAUNCH_DATE'),

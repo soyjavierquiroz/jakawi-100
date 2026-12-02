@@ -25,6 +25,10 @@ class LoginResponse implements LoginResponseContract
             return redirect()->to($identityPath);
         }
 
+        if (!$request->wantsJson() && ($purchaseReturn = app(\App\Services\PaidAccount::class)->pullReturn($request))) {
+            $request->session()->forget('url.intended');
+            return redirect($purchaseReturn);
+        }
         app(\App\Services\AttributionService::class)->consumeExistingLogin($request->user(), $request);
         if (! $request->wantsJson() && ($digitalReturn = app(\App\Services\DigitalGuestCheckout::class)->pullAuthReturn($request))) {
             $request->session()->forget('url.intended');

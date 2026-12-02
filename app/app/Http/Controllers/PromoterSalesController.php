@@ -23,7 +23,7 @@ class PromoterSalesController extends Controller
 
     public function create(Request $request): Response
     {
-        return Inertia::render('promoter/sales/create', ['customers' => $this->customers($request), 'membership' => config('jakawi.membership')]);
+        return Inertia::render('promoter/sales/create', ['customers' => $this->customers($request), 'membership' => ['price_bob' => app(\App\Services\MembershipOffer::class)->current()['amount'], 'duration_days' => config('jakawi.membership.duration_days'), 'duration_months' => 12]]);
     }
 
     public function store(Request $request, CustomerAccountService $customers, MembershipPurchaseService $purchases)

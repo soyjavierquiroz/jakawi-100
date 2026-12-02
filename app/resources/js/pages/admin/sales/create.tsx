@@ -19,7 +19,7 @@ export default function AdminSaleCreate(props: { purchaseRequest?: PurchaseReque
         <Head title="Registrar venta asistida" />
         <Link href={`/admin/solicitudes-membresia/${purchaseRequest.id}`} className="text-sm text-brand">← Solicitud</Link>
         <p className="mt-3">{purchaseRequest.user.name} · {purchaseRequest.user.email}</p>
-        <p className="mt-2 text-sm text-muted-foreground">Bs{props.membership.price_bob} · {props.membership.duration_days} días. Registra la venta solo después de confirmar el cobro por el canal asistido.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Bs{props.membership.price_bob} · 12 meses calendario. Registra la venta solo después de confirmar el cobro por el canal asistido.</p>
         <form onSubmit={submit} className="mt-6 grid gap-4">
             <label className="grid gap-2 font-semibold">Referencia manual / recibo
                 <input required value={data.manual_reference} onChange={event => setData('manual_reference', event.target.value)} className="min-h-12 rounded-xl border border-border bg-surface px-4" />

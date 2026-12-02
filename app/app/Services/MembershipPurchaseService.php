@@ -33,8 +33,8 @@ class MembershipPurchaseService
                 'reference' => $this->reference(), 'idempotency_key' => $idempotencyKey,
                 'beneficiary_user_id' => $beneficiary->id, 'recorded_by_user_id' => $recordedBy->id,
                 'collected_by_user_id' => $collector?->id, 'payment_channel' => 'manual_cash',
-                'status' => MembershipPurchase::STATUS_CONFIRMED, 'amount' => config('jakawi.membership.price_bob'),
-                'currency' => config('jakawi.membership.currency', 'BOB'), 'duration_days' => config('jakawi.membership.duration_days'),
+                'status' => MembershipPurchase::STATUS_CONFIRMED, 'amount' => app(\App\Services\MembershipOffer::class)->current()['amount'],
+                'currency' => config('jakawi.membership.currency', 'BOB'), 'duration_days' => (int) now()->diffInDays(now()->addMonthsNoOverflow(12)),
                 'product_key' => config('jakawi.membership.product_key', 'jakawi_annual'), 'manual_reference' => trim($manualReference),
                 'paid_at' => now(), 'processed_at' => now(),
             ]);
