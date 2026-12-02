@@ -375,7 +375,8 @@ Route::post('/media/uploads', [\App\Http\Controllers\MediaUploadController::clas
 // COM is the sole authority for bank membership checkout and reconciliation.
 Route::get('/membresia/checkout/login', function (\Illuminate\Http\Request $request) {
     $payment = app(\App\Services\MembershipGuestCheckout::class)->current($request);
-    $path = '/membresia/checkout'.($payment ? '?orden='.$payment->reference : '');
+    $path = $payment?->status === 'approved' && app(\App\Services\PioneerOffer::class)->isPioneer($payment->purchase_terms ?? [])
+        ? \App\Services\PioneerOffer::GIFT_URL : '/membresia/checkout'.($payment ? '?orden='.$payment->reference : '');
     $request->session()->put('purchase.auth_return', $path);
     $request->session()->put('url.intended', url($path));
     return redirect('/login');
@@ -383,6 +384,14 @@ Route::get('/membresia/checkout/login', function (\Illuminate\Http\Request $requ
 Route::post('/membresia/checkout', [\App\Http\Controllers\MembershipBankController::class,'start'])->middleware('throttle:10,1');
 Route::get('/membresia/checkout/acceso/{payment:reference}', [\App\Http\Controllers\MembershipBankController::class,'access'])->middleware('throttle:20,1')->name('membership.checkout.access');
 Route::post('/membresia/checkout/{payment}/acceso', [\App\Http\Controllers\MembershipBankController::class,'emailAccess'])->middleware('throttle:3,10');
+Route::get('/api/membresia/oferta/pionero', function () {
+    $offer = app(\App\Services\PioneerOffer::class);
+    return response()->json($offer->current() + ['eligible_product_count' => $offer->eligibleProductCount()])->header('Cache-Control', 'public, max-age=30');
+});
+Route::get('/mi-jakawi/regalo-pionero', function (\Illuminate\Http\Request $request) {
+    abort_unless(app(\App\Services\PioneerOffer::class)->entitlement($request->user()), 404);
+    return redirect(app(\App\Services\DigitalGifts::class)->pending($request->user()) ? '/explorar?type=digital&gifts=1' : '/mi-jakawi/productos-digitales');
+})->middleware('auth');
 Route::get('/api/membresia/oferta', fn () => response()->json(app(\App\Services\MembershipOffer::class)->current())->header('Cache-Control', 'public, max-age=30'));
 Route::get('/membresia/checkout', [\App\Http\Controllers\MembershipBankController::class,'show'])->middleware('throttle:30,1')->name('membership.checkout');
 Route::get('/membresia/checkout/historico/{payment:reference}', [\App\Http\Controllers\MembershipBankController::class,'historical'])->middleware('auth')->name('membership.checkout.historical');

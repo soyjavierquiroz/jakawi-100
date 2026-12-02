@@ -213,6 +213,7 @@ export default function MiJakawi({
                                     Mi membresía
                                 </h2>
                                 <PersonalMembership status={membershipStatus} />
+                                {membershipStatus.pioneer_badge && <div className="mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5"><p className="text-lg font-extrabold">✦ PIONERO DE POR VIDA</p><p className="mt-2 text-sm leading-6">Apostaste por JAKAWI antes del lanzamiento. Tu reconocimiento permanece.</p>{membershipStatus.pioneer_commercial && <><p className="mt-3 font-bold">30% en ventas directas · Hasta 50% por incorporar negocios Partners</p><p className="mt-2 text-sm leading-6">Programas disponibles cuando sean oficialmente habilitados, sujetos a sus condiciones. Partners requiere capacitación, postulación y aprobación; comisiones por negocios pagados y activados.</p></>}</div>}
                             </section>
                             {hasWelcomeGift && (
                                 <section
@@ -303,7 +304,7 @@ export default function MiJakawi({
                                             className="col-span-2 mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-5 font-bold text-brand-foreground transition hover:brightness-95 sm:col-span-1 sm:justify-self-start"
                                             href="/explorar?type=digital&gifts=1"
                                         >
-                                            ELEGIR MI REGALO
+                                            ELEGIR MI PRODUCTO DIGITAL
                                         </Link>
                                         <p className="col-span-2 mt-3 text-sm leading-relaxed text-muted-foreground">
                                             1 regalo disponible · Se guardará en

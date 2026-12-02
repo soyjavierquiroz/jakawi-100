@@ -47,6 +47,7 @@ void createInertiaApp({
                 'unlocks/show',
                 'mi-jakawi',
                 'membresia',
+                'pionero',
                 'member-profile',
                 'redemptions/show',
             ].includes(name):

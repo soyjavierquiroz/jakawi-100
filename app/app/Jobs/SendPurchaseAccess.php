@@ -25,7 +25,7 @@ class SendPurchaseAccess implements ShouldQueue
             if (!$order->user_id || ($digital ? !$order->accessAuthorized() : $order->status !== 'approved')) return;
             if ($digital ? isset($order->notification_log['account_access']) : $order->access_email_sent_at) return;
             $link = app(PaidAccount::class)->mailUrl($order);
-            $order->user->notify(new \App\Notifications\PurchaseAccessReady($link['url'], $digital ? $order->product_name : 'Membresía JAKAWI CLUB', (bool) $order->user->purchase_access_pending));
+            $order->user->notify(new \App\Notifications\PurchaseAccessReady($link['url'], $digital ? $order->product_name : (app(\App\Services\PioneerOffer::class)->isPioneer($order->purchase_terms ?? []) ? 'Membresía JAKAWI PIONERO' : 'Membresía JAKAWI CLUB'), (bool) $order->user->purchase_access_pending));
             if ($digital) {
                 $order->update(['notification_log' => [...($order->notification_log ?? []), 'account_access' => now()->toIso8601String()]]);
                 DB::table('digital_order_links')->where('id', $link['link_id'])->update(['sent_at' => now()]);

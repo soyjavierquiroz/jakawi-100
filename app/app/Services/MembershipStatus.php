@@ -28,6 +28,8 @@ class MembershipStatus
         $end = $membership?->effectiveEndsAt();
 
         return [
+            'pioneer_badge' => $user->memberships()->where('type', Membership::TYPE_PIONEER)->exists(),
+            'pioneer_commercial' => ($entitlement = app(PioneerOffer::class)->entitlement($user)) ? (json_decode($entitlement->terms, true)['commercial'] ?? null) : null,
             'type' => $membership?->type ?? 'free',
             'status' => $status,
             'is_active' => $active,

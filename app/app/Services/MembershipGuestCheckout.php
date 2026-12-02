@@ -61,7 +61,7 @@ class MembershipGuestCheckout
         if ($payment = $this->current($request)) return $payment;
         $this->capture($request);
         if ($request->user()) {
-            $payment = app(MembershipBankCheckout::class)->start($request->user());
+            $payment = app(MembershipBankCheckout::class)->start($request->user(), false, app(PioneerOffer::class)->selected($request));
         } else {
             $data = $request->validate(['name' => 'required|string|max:120', 'email' => 'required|email:rfc|max:254',
                 'price' => 'prohibited', 'amount' => 'prohibited', 'user_id' => 'prohibited']);
@@ -70,7 +70,7 @@ class MembershipGuestCheckout
             $payment = DB::transaction(function () use ($request, $data, $key) {
                 DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?,0))', ['membership-checkout:'.$key]);
                 if ($existing = MembershipBankPayment::where('checkout_key', $key)->first()) return $existing;
-                $offer = app(MembershipOffer::class)->terms();
+                $offer = app(PioneerOffer::class)->selected($request) ? app(PioneerOffer::class)->terms() : app(MembershipOffer::class)->terms();
                 $p = MembershipBankPayment::create(['reference' => (string) Str::uuid(), 'checkout_key' => $key,
                     'origin' => 'COM', 'user_id' => null, 'buyer_name' => trim($data['name']), 'buyer_email' => mb_strtolower(trim($data['email'])),
                     'status' => 'awaiting_payment', 'payment_provider' => 'cobrafacil', 'amount' => $offer['amount'],

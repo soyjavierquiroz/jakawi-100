@@ -35,7 +35,9 @@ class MembershipBankController extends Controller
         }
         if ($payment?->status === 'approved' && !$request->filled('orden')) $payment = null;
         if (!$payment || ($payment->payment_provider ?? 'manual') === 'manual') {
-            return response()->view('membership-bank.guest', ['offer' => app(\App\Services\MembershipOffer::class)->current(),
+            $pioneer = app(\App\Services\PioneerOffer::class);
+            $offer = $pioneer->selected($request) ? $pioneer->current() : app(\App\Services\MembershipOffer::class)->current();
+            return response()->view('membership-bank.guest', ['offer' => $offer,
                 'buyer' => $request->user(), 'pendingManual' => $payment,
                 'automaticReady' => app(\App\Payments\CobraFacil::class)->ready()])->header('Cache-Control', 'private, no-store');
         }
@@ -77,7 +79,7 @@ class MembershipBankController extends Controller
             && is_string($request->query('claim')) && $payment->claim_hash
             && hash_equals($payment->claim_hash, hash('sha256', $request->query('claim'))), 403);
         $request->session()->put('membership.orders.'.$payment->id, true);
-        return app(\App\Services\PaidAccount::class)->fromMail($request, $payment->user, '/membresia/checkout?orden='.$payment->reference);
+        return app(\App\Services\PaidAccount::class)->fromMail($request, $payment->user, app(\App\Services\PioneerOffer::class)->isPioneer($payment->purchase_terms ?? []) ? \App\Services\PioneerOffer::GIFT_URL : '/membresia/checkout?orden='.$payment->reference);
     }
 
     public function emailAccess(Request $request, MembershipBankPayment $payment)

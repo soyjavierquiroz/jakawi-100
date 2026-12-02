@@ -60,6 +60,25 @@ class MembershipService
         return $this->activate($user, null, $paidAt, 'cobrafacil', $reference, null, $amount, $days, $months);
     }
 
+    public function activatePioneer(User $user, string $reference, string $amount, array $terms, ?CarbonInterface $paidAt = null): Membership
+    {
+        return DB::transaction(function () use ($user, $reference, $amount, $terms, $paidAt) {
+            $user = User::lockForUpdate()->findOrFail($user->id);
+            if ($existing = Membership::where('payment_reference', $reference)->where('user_id', $user->id)->first()) return $existing;
+            if (app(PioneerOffer::class)->entitlement($user) || $user->memberships()->where('type', Membership::TYPE_PIONEER)->exists()) {
+                throw new \App\Payments\CobraFacilException('pioneer_membership_review');
+            }
+            // Preserve any existing standard membership; the paid Pionero offer gets its own record.
+            $start = $paidAt ?? now();
+            $membership = Membership::create(['user_id' => $user->id, 'type' => Membership::TYPE_PIONEER,
+                'status' => Membership::STATUS_ACTIVE, 'starts_at' => $start,
+                'ends_at' => $start->copy()->addMonthsNoOverflow(15), 'amount_paid' => $amount,
+                'payment_method' => 'cobrafacil', 'payment_reference' => $reference]);
+            app(PioneerOffer::class)->fulfill($membership, $terms);
+            return $membership;
+        });
+    }
+
     public function cancel(Membership $membership): Membership
     {
         return DB::transaction(function () use ($membership): Membership {

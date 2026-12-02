@@ -78,6 +78,10 @@ class MembershipOfferController extends Controller
             ->first(fn (MembershipPurchaseRequest $item) => $item->intent() && $continuation->destination($item->intent())) : null;
         $analytics->record('membership_view');
 
+        $pioneer = app(\App\Services\PioneerOffer::class);
+        if ($pioneer->current()['enabled'] && $request->query('oferta') !== 'standard') {
+            return Inertia::render('pionero', ['offer' => $pioneer->current() + ['eligible_product_count' => $pioneer->eligibleProductCount()]]);
+        }
         return Inertia::render('membresia', [
             'price' => app(\App\Services\MembershipOffer::class)->current()['amount'],
             'durationDays' => config('jakawi.membership.duration_days'), 'durationMonths' => 12,

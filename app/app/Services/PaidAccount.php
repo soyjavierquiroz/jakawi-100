@@ -69,6 +69,6 @@ class PaidAccount
     public function pullReturn(Request $request): ?string
     {
         $path = $request->session()->pull('purchase.auth_return');
-        return is_string($path) && preg_match('~^/(?:membresia/checkout(?:\?orden=[a-f0-9-]{36})?|mi-jakawi/productos-digitales/pedidos/[a-f0-9-]{36})$~D', $path) ? $path : null;
+        return is_string($path) && preg_match('~^/(?:membresia/checkout(?:\?orden=[a-f0-9-]{36})?|mi-jakawi/regalo-pionero|mi-jakawi/productos-digitales/pedidos/[a-f0-9-]{36})$~D', $path) ? $path : null;
     }
 }

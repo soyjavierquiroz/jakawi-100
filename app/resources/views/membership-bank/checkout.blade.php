@@ -1,6 +1,9 @@
 @extends('membership-bank.customer-layout')
 @section('title','Tu membresía JAKAWI CLUB')
 @section('content')
+@if(app(\App\Services\PioneerOffer::class)->isPioneer($payment->purchase_terms ?? []))
+@include('membership-bank.pioneer-checkout')
+@else
 @if($metaBrowser)<script type="application/json" id="membership-meta-context">{!! json_encode($metaBrowser, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) !!}</script>@endif
 @if($metaBrowser || ($gateway['method'] ?? '') === 'cobrafacil')@vite('resources/js/membership-checkout.ts')@endif
 <div class="premium-checkout">
@@ -26,4 +29,5 @@
 @endif
 </section></div></div>
 @include('membership-bank.premium-style')
+@endif
 @endsection

@@ -17,6 +17,11 @@ class DigitalGifts
 
     public function welcomeEnabled(): bool
     {
+        return $this->standardWelcomeEnabled() || DB::table('pioneer_entitlements')->exists();
+    }
+
+    private function standardWelcomeEnabled(): bool
+    {
         return $this->enabled() || (($this->courtesy()['enabled'] ?? false) === true);
     }
 
@@ -46,7 +51,7 @@ class DigitalGifts
         return DB::transaction(function () use ($user) {
             User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $membership = $user->memberships()->active()->where(fn ($q) => $q->where('type', Membership::TYPE_PIONEER)->orWhere('amount_paid', '>', 0))->orderBy('id')->first();
-            if (! $membership) return null;
+            if (! $membership || ($membership->type !== Membership::TYPE_PIONEER && !$this->standardWelcomeEnabled())) return null;
             return DigitalGift::firstOrCreate(['kind' => 'welcome', 'user_id' => $user->id], [
                 'membership_id' => $membership->id, 'granted_at' => now(),
             ]);
@@ -61,7 +66,7 @@ class DigitalGifts
     // Called inside the existing activation transaction, including when model events are suppressed.
     public function firstActivation(Membership $membership): void
     {
-        if (! $this->welcomeEnabled() || $membership->status !== Membership::STATUS_ACTIVE) return;
+        if (! $this->standardWelcomeEnabled() || $membership->status !== Membership::STATUS_ACTIVE) return;
         if (Membership::where('user_id', $membership->user_id)->where('id', '<>', $membership->id)->exists()) return;
         DigitalGift::firstOrCreate(['kind' => 'welcome', 'user_id' => $membership->user_id], [
             'membership_id' => $membership->id, 'granted_at' => now(),
@@ -70,7 +75,7 @@ class DigitalGifts
 
     public function pending(?User $user): ?DigitalGift
     {
-        return $user && $user->hasActiveMembership() && $this->welcomeEnabled()
+        return $user && (($this->standardWelcomeEnabled() && $user->hasActiveMembership()) || app(PioneerOffer::class)->entitlement($user)) && $this->welcomeEnabled()
             ? DigitalGift::where('user_id', $user->id)->where('kind', 'welcome')->where('status', 'pending')->first() : null;
     }
 
@@ -126,7 +131,7 @@ class DigitalGifts
         if ($invitation && $invitation->digital_product_id === $product->id && $this->eligible($product, 'promotional')) {
             return ['kind' => 'promotional', 'authenticated' => $request->user() !== null, 'url' => $request->user() ? '/productos-digitales/'.$product->slug.'/regalo-promocional' : '/regalos-digitales/continuar'];
         }
-        if ($this->pending($request->user()) && $request->user()->hasActiveMembership() && $this->eligible($product, 'welcome')) {
+        if ($this->pending($request->user()) && $this->eligible($product, 'welcome')) {
             return ['kind' => 'welcome', 'url' => '/productos-digitales/'.$product->slug.'/regalo-bienvenida'];
         }
         return ['kind' => null];
@@ -169,7 +174,7 @@ class DigitalGifts
             $gift = $q->lockForUpdate()->first();
             abort_unless($gift && $gift->status === 'pending', 409, 'Este regalo no está disponible o ya fue reclamado.');
             abort_unless($gift->user_id === null || $gift->user_id === $user->id, 403);
-            if ($gift->kind === 'welcome') abort_unless($user->hasActiveMembership(), 403, 'Necesitas una membresía activa para elegir tu regalo.');
+            if ($gift->kind === 'welcome') abort_unless(($this->standardWelcomeEnabled() && $user->hasActiveMembership()) || app(PioneerOffer::class)->entitlement($user), 403, 'Necesitas una membresía activa para elegir tu regalo.');
             else abort_unless($gift->expires_at->isFuture() && $gift->digital_product_id === $product->id, 410, 'La invitación venció o no corresponde a este producto.');
             $product = DigitalProduct::lockForUpdate()->findOrFail($product->id);
             abort_unless($this->eligible($product, $gift->kind), 422, 'El producto no está preparado y autorizado para regalar.');

@@ -48,7 +48,7 @@ class GatewayCheckout
         $reference = $digital ? app(DigitalGuestCheckout::class)->shortReference($order)
             : 'JKM-'.str_pad((string) $order->id, 6, '0', STR_PAD_LEFT);
         $suffix = ' - '.$beneficiary.' - '.$reference;
-        $product = $digital ? ($this->descriptionText($order->product_name) ?: 'PRODUCTO DIGITAL') : 'MEMBRESIA JAKAWI';
+        $product = $digital ? ($this->descriptionText($order->product_name) ?: 'PRODUCTO DIGITAL') : (app(PioneerOffer::class)->isPioneer($order->purchase_terms ?? []) ? 'MEMBRESIA JAKAWI PIONERO' : 'MEMBRESIA JAKAWI');
 
         return $this->descriptionPart($product, 80 - strlen($suffix)).$suffix;
     }
@@ -217,6 +217,7 @@ class GatewayCheckout
                 abort_if($this->paid($locked), 409, 'Pago confirmado.');
                 if ($locked instanceof DigitalOrder) abort_if($locked->payments()->where('status','under_review')->exists(), 422, 'Tu pago está en revisión.');
                 else abort_unless(in_array($locked->status,['awaiting_payment','rejected']), 422, 'Tu pago está en revisión.');
+                if ($method === 'manual' && $locked instanceof MembershipBankPayment) abort_if(app(PioneerOffer::class)->isPioneer($locked->purchase_terms ?? []), 422, 'La oferta Pionero requiere confirmación automática.');
                 if ($method === 'manual' && $locked instanceof MembershipBankPayment) abort_unless(app(MembershipBankQr::class)->readyForAmount($locked->amount), 422, 'El respaldo manual no corresponde al importe de esta orden. Contacta con soporte.');
                 if ($method === 'manual' && $locked instanceof MembershipBankPayment && !$locked->user_id) abort(422, 'Para usar el respaldo manual, ingresa con tu cuenta o contacta con soporte. Tu orden se conserva.');
                 if ($method === 'manual' && $locked instanceof MembershipBankPayment && $locked->user?->hasActiveMembership()) abort(422, 'La renovación requiere confirmación automática. Contacta con soporte para otra forma de pago.');

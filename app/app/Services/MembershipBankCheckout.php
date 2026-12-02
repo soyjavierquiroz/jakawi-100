@@ -26,9 +26,9 @@ class MembershipBankCheckout
         return $value === '' ? null : $value;
     }
 
-    public function start(User $user, bool $renew = false): MembershipBankPayment
+    public function start(User $user, bool $renew = false, bool $pioneer = false): MembershipBankPayment
     {
-        return DB::transaction(function () use ($user, $renew) {
+        return DB::transaction(function () use ($user, $renew, $pioneer) {
             $user = User::lockForUpdate()->findOrFail($user->id);
             if (!$renew && $user->hasActiveMembership()) {
                 $previous = MembershipBankPayment::where('user_id', $user->id)->where('status', 'approved')->latest('id')->first();
@@ -40,7 +40,7 @@ class MembershipBankCheckout
                 return $payment;
             }
             if ($renew) abort_unless(app(\App\Payments\CobraFacil::class)->ready() && (($active = $user->activeMembership()->first()) && app(MembershipOffer::class)->canRenew($active)), 422, 'Esta membresía no admite renovación por este medio.');
-            $offer = app(MembershipOffer::class)->terms();
+            $offer = $pioneer && !$renew ? app(PioneerOffer::class)->terms() : app(MembershipOffer::class)->terms();
             abort_unless(app(\App\Payments\CobraFacil::class)->ready(), 422, 'El pago automático no está disponible. Vuelve a intentarlo en un momento.');
             $payment = MembershipBankPayment::create(['user_id' => $user->id, 'reference' => (string) Str::uuid(),
                 'checkout_event_id' => (string) Str::uuid(), 'checkout_at' => now(), 'status' => 'awaiting_payment',
@@ -156,8 +156,10 @@ class MembershipBankCheckout
         abort_unless($payment->origin !== 'CLUB' && $payment->user_id === $gateway->beneficiary_id
             && $gateway->status === 'PAID' && $payment->amount === $gateway->amount, 422);
         $terms = $payment->purchase_terms;
-        abort_unless(is_array($terms) && ($terms['currency'] ?? null) === 'BOB' && (($terms['duration_months'] ?? 0) === 12 || ($terms['duration_days'] ?? 0) > 0), 422);
-        $membership = app(MembershipService::class)->activatePurchase($user, $payment->reference, $payment->amount, (int)($terms['duration_days'] ?? 0), (int)($terms['duration_months'] ?? 0), $gateway->paid_at);
+        abort_unless(is_array($terms) && ($terms['currency'] ?? null) === 'BOB' && (($terms['duration_months'] ?? 0) === 12 || ($terms['duration_days'] ?? 0) > 0 || (app(PioneerOffer::class)->isPioneer($terms) && ($terms['duration_months'] ?? 0) === 15)), 422);
+        $membership = app(PioneerOffer::class)->isPioneer($terms)
+            ? app(MembershipService::class)->activatePioneer($user, $payment->reference, $payment->amount, $terms, $gateway->paid_at)
+            : app(MembershipService::class)->activatePurchase($user, $payment->reference, $payment->amount, (int)($terms['duration_days'] ?? 0), (int)($terms['duration_months'] ?? 0), $gateway->paid_at);
         $payment->update(['user_id'=>$user->id,'status'=>'approved','payment_provider'=>'cobrafacil','membership_id'=>$membership->id,
             'payment_confirmed_at'=>$gateway->paid_at,'reviewed_at'=>now(),'activated_at'=>$membership->payment_reference === $payment->reference ? $membership->starts_at : now()]);
         if ($guest) {

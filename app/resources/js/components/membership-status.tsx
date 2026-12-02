@@ -1,4 +1,6 @@
 export type MembershipStatusData = {
+    pioneer_badge?: boolean;
+    pioneer_commercial?: { direct_membership_percent: number; partner_max_percent: number } | null;
     type: 'free' | 'standard' | 'pioneer';
     status: 'free' | 'active' | 'cancelled' | 'scheduled' | 'expired';
     is_active: boolean;
