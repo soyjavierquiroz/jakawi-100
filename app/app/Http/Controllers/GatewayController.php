@@ -31,6 +31,8 @@ class GatewayController extends Controller
     public function membership(Request $request, MembershipBankPayment $payment, GatewayCheckout $checkout)
     {
         app(\App\Services\MembershipGuestCheckout::class)->authorize($request, $payment);
+        // Membership checkout has one provider. Historical manual orders keep their own follow-up.
+        if ($request->isMethod('POST')) $request->validate(['action' => 'required|in:generate']);
         return $this->action($request, $payment, $checkout, '/membresia/checkout?orden='.$payment->reference);
     }
 

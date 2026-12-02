@@ -49,7 +49,7 @@ class UnifiedMembershipTest extends TestCase
     public function test_guest_pays_without_account_then_gets_one_pending_owner_and_no_session(): void
     {
         $before = User::count();
-        $this->get('/membresia/checkout')->assertOk()->assertSee('CONTINUAR AL PAGO');
+        $this->get('/membresia/checkout')->assertOk()->assertSee('GENERAR ORDEN DE PAGO');
         $payment = $this->buy();
         $this->assertSame($before, User::count());
         $this->assertNull($payment->user_id);

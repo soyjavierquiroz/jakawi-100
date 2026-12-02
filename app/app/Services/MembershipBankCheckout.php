@@ -30,23 +30,22 @@ class MembershipBankCheckout
     {
         return DB::transaction(function () use ($user, $renew) {
             $user = User::lockForUpdate()->findOrFail($user->id);
+            if (!$renew && $user->hasActiveMembership()) {
+                $previous = MembershipBankPayment::where('user_id', $user->id)->where('status', 'approved')->latest('id')->first();
+                if ($previous) return $previous;
+                throw ValidationException::withMessages(['payment' => 'Tu membresía ya está activa.']);
+            }
             $payment = MembershipBankPayment::where('user_id', $user->id)->whereIn('status', ['awaiting_payment', 'PAYMENT_REPORTED', 'under_review', 'rejected'])->first();
             if ($payment) {
                 return $payment;
             }
-            $previous = MembershipBankPayment::where('user_id', $user->id)->where('status', 'approved')->latest('id')->first();
-            if (! $renew && $user->hasActiveMembership() && $previous) {
-                return $previous;
-            }
             if ($renew) abort_unless(app(\App\Payments\CobraFacil::class)->ready() && (($active = $user->activeMembership()->first()) && app(MembershipOffer::class)->canRenew($active)), 422, 'Esta membresía no admite renovación por este medio.');
-            if (! $renew && $user->hasActiveMembership()) {
-                throw ValidationException::withMessages(['payment' => 'Tu membresía ya está activa.']);
-            }
             $offer = app(MembershipOffer::class)->terms();
+            abort_unless(app(\App\Payments\CobraFacil::class)->ready(), 422, 'El pago automático no está disponible. Vuelve a intentarlo en un momento.');
             $payment = MembershipBankPayment::create(['user_id' => $user->id, 'reference' => (string) Str::uuid(),
                 'checkout_event_id' => (string) Str::uuid(), 'checkout_at' => now(), 'status' => 'awaiting_payment',
                 'buyer_name' => $user->name, 'buyer_email' => $user->email, 'amount' => $offer['amount'],
-                'payment_provider' => app(\App\Payments\CobraFacil::class)->ready() ? 'cobrafacil' : 'manual',
+                'payment_provider' => 'cobrafacil',
                 'purchase_terms' => $offer + app(MembershipGuestCheckout::class)->context(request())]);
             $origin = app(\App\Services\Commercial\MembershipAcquisition::class)->fixUser($user, request()->user()?->id === $user->id ? request() : null, 'purchase');
             app(\App\Services\Commercial\MembershipAcquisition::class)->purchase($payment, $origin, $user);

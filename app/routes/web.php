@@ -385,6 +385,7 @@ Route::get('/membresia/checkout/acceso/{payment:reference}', [\App\Http\Controll
 Route::post('/membresia/checkout/{payment}/acceso', [\App\Http\Controllers\MembershipBankController::class,'emailAccess'])->middleware('throttle:3,10');
 Route::get('/api/membresia/oferta', fn () => response()->json(app(\App\Services\MembershipOffer::class)->current())->header('Cache-Control', 'public, max-age=30'));
 Route::get('/membresia/checkout', [\App\Http\Controllers\MembershipBankController::class,'show'])->middleware('throttle:30,1')->name('membership.checkout');
+Route::get('/membresia/checkout/historico/{payment:reference}', [\App\Http\Controllers\MembershipBankController::class,'historical'])->middleware('auth')->name('membership.checkout.historical');
 Route::middleware(['auth','throttle:30,1'])->group(function () {
     Route::view('/membresia/checkout/privacidad-comprobante','membership-bank.receipt-privacy')->name('membership.checkout.receipt-privacy');
     Route::get('/membresia/checkout/qr/descargar', [\App\Http\Controllers\MembershipBankController::class,'downloadQr'])->name('membership.checkout.qr.download');
