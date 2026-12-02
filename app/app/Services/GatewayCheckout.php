@@ -47,7 +47,21 @@ class GatewayCheckout
             $last = $this->latest($order);
             if ($last && ! in_array($last->status, ['EXPIRED','CANCELLED','failed'])) {
                 // Expiration alone is never proof of non-payment. Query before replacement.
-                if ($last->payment_id && $last->expires_at->isPast()) $this->refresh($last, true);
+                if ($last->payment_id && $last->expires_at->isPast()) {
+                    $this->refresh($last, true);
+                    $last->refresh();
+                    // The provider can keep an elapsed QR PENDING. Confirm its
+                    // cancellation before allowing another payable operation.
+                    if ($last->status === 'PENDING') {
+                        try { app(CobraFacil::class)->cancel($last->payment_id); }
+                        catch (CobraFacilException $e) {
+                            GatewayPayment::whereKey($last->id)->whereNull('applied_at')->where('status','PENDING')->update(['error_code'=>$e->reason]);
+                            return $last->fresh();
+                        }
+                        GatewayPayment::whereKey($last->id)->whereNull('applied_at')->where('status','PENDING')
+                            ->update(['status'=>'CANCELLED', 'qr_image'=>null]);
+                    }
+                }
                 if (! $last->payment_id && $last->expires_at->copy()->addMinutes(5)->isPast()) $last->update(['status'=>'EXPIRED']);
                 $last->refresh();
                 if (! in_array($last->status, ['EXPIRED','CANCELLED','failed'])) return $last;

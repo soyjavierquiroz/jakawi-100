@@ -17,6 +17,7 @@ class CobraFacilTest extends TestCase
     private DigitalProduct $product;
     private array $states = [];
     private int $generationCode = 200;
+    private int $cancellationCode = 200;
     private int $generations = 0;
     private bool $lost = false;
     private bool $malformedStatus = false;
@@ -50,7 +51,7 @@ class CobraFacilTest extends TestCase
                 $rawExpires = $this->expirationFormat === 'bolivia_naive' ? $expires->format('Y-m-d H:i:s') : $expires->toIso8601String();
                 return Http::response(['success'=>true,'data'=>['paymentId'=>'PAY_QA_'.$this->generations,'orderId'=>$request['orderId'],'amount'=>$request['amount'],'currency'=>'BOB','status'=>'PENDING','qrImageBase64'=>$this->invalidQr ? 'invalid' : self::PNG,'expiresAt'=>$rawExpires]]);
             }
-            if (str_ends_with($request->url(),'/cancel')) return Http::response(['success'=>true]);
+            if (str_ends_with($request->url(),'/cancel')) return Http::response(['success'=>$this->cancellationCode === 200], $this->cancellationCode);
             if ($this->malformedStatus) return Http::response(['success'=>true,'data'=>'invalid']);
             preg_match('~/payments/([^/]+)/status$~',$request->url(),$m);
             $g=GatewayPayment::where('payment_id',$m[1])->firstOrFail();
@@ -164,6 +165,28 @@ class CobraFacilTest extends TestCase
     {
         $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->states[$g->payment_id]='EXPIRED';$this->clearRate();$n=$this->generate($o);
         $this->assertNotSame($g->id,$n->id);$this->assertSame($g->order_key,$n->order_key);$this->assertSame('EXPIRED',$g->fresh()->status);$this->assertSame(2,$this->generations);
+    }
+    public function test_elapsed_pending_qr_is_cancelled_before_generating_another_for_the_same_order(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->clearRate();
+        $n=$this->generate($o);
+        $this->assertNotSame($g->id,$n->id);
+        $this->assertSame('CANCELLED',$g->fresh()->status);
+        $this->assertNull($g->fresh()->qr_image);
+        $this->assertSame($g->order_key,$n->order_key);
+        $this->assertSame(2,$this->generations);
+        $this->assertDatabaseCount('digital_orders',1);
+        $this->assertStringEndsWith('/cancel',$this->sent[count($this->sent)-2]->url());
+    }
+    public function test_elapsed_pending_qr_cannot_be_replaced_without_confirmed_cancellation(): void
+    {
+        $o=$this->order();$g=$this->generate($o);$this->travel(31)->minutes();$this->clearRate();$this->cancellationCode=502;
+        $n=$this->generate($o);
+        $this->assertSame($g->id,$n->id);
+        $this->assertSame('PENDING',$g->fresh()->status);
+        $this->assertSame('http_502',$g->fresh()->error_code);
+        $this->assertSame(1,$this->generations);
+        $this->assertDatabaseCount('gateway_payments',1);
     }
     public function test_lost_generate_response_never_repeats_post_on_reload_or_double_click(): void
     {

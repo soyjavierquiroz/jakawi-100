@@ -4,9 +4,9 @@ import base64,datetime,fcntl,hashlib,json,os,pathlib,shutil,subprocess,sys,urlli
 os.umask(0o077)
 R=pathlib.Path(os.environ.get('JAKAWI_REPOSITORY','/srv/workspaces/jakawi/com/cobrafacil-qr-fix'))
 P=pathlib.Path('/opt/sites/jakawi.com')
-W=pathlib.Path(os.environ.get('JAKAWI_RELEASE_EVIDENCE','/srv/workspaces/jakawi/com/cobrafacil-qr-fix-evidence'))
-BASE=os.environ.get('JAKAWI_RUNTIME_BASE','5af1aa47e801857abf58abba4630845734a2a4b7')
-SOURCE_BASE=os.environ.get('JAKAWI_SOURCE_BASE',BASE)
+W=pathlib.Path(os.environ.get('JAKAWI_RELEASE_EVIDENCE','/srv/workspaces/jakawi/com/cobrafacil-qr-fix-evidence/final-release'))
+BASE=os.environ.get('JAKAWI_RUNTIME_BASE','2e01940b2bd73b4df0444d8c1b66c9ad41c7431b')
+SOURCE_BASE=os.environ.get('JAKAWI_SOURCE_BASE','5af1aa47e801857abf58abba4630845734a2a4b7')
 SERVICES=['app','web','worker','scheduler']
 S=P/'cobrafacil-qr-fix-release-private'
 def run(args,data=None):
