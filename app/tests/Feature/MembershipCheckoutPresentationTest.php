@@ -42,7 +42,7 @@ class MembershipCheckoutPresentationTest extends TestCase
         $payment=MembershipBankPayment::latest('id')->firstOrFail();
         $page=$this->get('/membresia/checkout?orden='.$payment->reference);$this->cleanCheckout($page);
         if (getenv('MEMBERSHIP_PREVIEW_DIR')) file_put_contents(getenv('MEMBERSHIP_PREVIEW_DIR').'/pending.html', $page->getContent());
-        $page->assertSee('data:image/png;base64,',false)->assertSee('QR dinámico CobraFácil')->assertSee('Esperando tu pago')->assertSee('Válido hasta el')->assertSee('125,50')->assertSee('JKM-');
+        $page->assertSee('data:image/png;base64,',false)->assertSee('QR dinámico CobraFácil')->assertSee('Esperando tu pago')->assertDontSee('GENERAR MI QR DE PAGO')->assertSee('GUARDAR QR')->assertSee('Válido hasta el')->assertSee('125,50')->assertSee('JKM-');
         $this->assertStringNotContainsString($payment->reference, strip_tags($page->getContent()));
         $this->assertSame('annual',$payment->purchase_terms['marketing']['utm_campaign']);
         $this->assertSame($before,User::count());
@@ -61,7 +61,7 @@ class MembershipCheckoutPresentationTest extends TestCase
     {
         $user=User::factory()->create();$this->actingAs($user);
         $page=$this->get('/membresia/checkout');$this->cleanCheckout($page);
-        $page->assertSee($user->email)->assertSee('GENERAR ORDEN DE PAGO')->assertDontSee('name="email"',false)->assertDontSee('name="name"',false);
+        $page->assertSee($user->email)->assertSee('GENERAR MI QR DE PAGO')->assertDontSee('name="email"',false)->assertDontSee('name="name"',false);
         $this->assertDatabaseCount('membership_bank_payments',0);
         $this->post('/membresia/checkout')->assertRedirect();
         $payment=MembershipBankPayment::latest('id')->firstOrFail();
@@ -79,7 +79,7 @@ class MembershipCheckoutPresentationTest extends TestCase
             $membership=Membership::create(['user_id'=>$user->id,'type'=>$type,'status'=>'active','starts_at'=>now()->subMonth(),'ends_at'=>now()->addMonths(6),'amount_paid'=>'100.00']);
             $old=MembershipBankPayment::create(['user_id'=>$user->id,'origin'=>'COM','reference'=>(string)Str::uuid(),'checkout_event_id'=>(string)Str::uuid(),'checkout_at'=>now(),'amount'=>'100.00','status'=>'awaiting_payment']);
             $before=$membership->fresh()->getAttributes();
-            $this->actingAs($user)->withSession(['membership.checkout_reference'=>$old->reference])->get('/membresia/checkout')->assertOk()->assertSee('Tu membresía está activa')->assertDontSee('GENERAR ORDEN DE PAGO')->assertDontSee('RENOVAR POR')->assertDontSee('/checkout/qr');
+            $this->actingAs($user)->withSession(['membership.checkout_reference'=>$old->reference])->get('/membresia/checkout')->assertOk()->assertSee('Tu membresía está activa')->assertDontSee('GENERAR MI QR DE PAGO')->assertDontSee('RENOVAR POR')->assertDontSee('/checkout/qr');
             $this->assertSame($before,$membership->fresh()->getAttributes());
         }
         $this->assertDatabaseCount('membership_bank_payments',2);
@@ -92,7 +92,7 @@ class MembershipCheckoutPresentationTest extends TestCase
         $before=$payment->fresh()->getAttributes();
         $this->actingAs($user);
         $page=$this->get('/membresia/checkout');$this->cleanCheckout($page);
-        $page->assertSee('CONSULTAR MI ORDEN ANTERIOR')->assertDontSee('GENERAR ORDEN DE PAGO');
+        $page->assertSee('CONSULTAR MI ORDEN ANTERIOR')->assertDontSee('GENERAR MI QR DE PAGO');
         $this->post('/membresia/checkout')->assertRedirect();
         $this->get('/membresia/checkout/historico/'.$payment->reference)->assertOk()->assertSee('Orden histórica')->assertSee('Ya pagué')->assertSee('/membresia/checkout/qr?orden=',false)->assertDontSee('PAGAR CON COBRAFÁCIL')->assertDontSee('QR dinámico CobraFácil');
         $this->get('/membresia/checkout/qr?orden='.$payment->reference)->assertOk()->assertHeader('Content-Type','image/png');

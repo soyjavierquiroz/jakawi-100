@@ -21,7 +21,7 @@
 <label>Correo electrónico<input name="email" type="email" autocomplete="email" required maxlength="254" value="{{old('email')}}"></label>
 <p class="payment-small">Si ya tienes JAKAWI, usa el correo de tu cuenta. Después del pago te enviaremos el acceso, sin repetir tus datos.</p>
 @endif
-<button class="discovery-primary-action">GENERAR ORDEN DE PAGO</button>
+<button class="discovery-primary-action">GENERAR MI QR DE PAGO</button>
 <p class="payment-small">Recibirás un QR exclusivo de CobraFácil. Tu membresía se activará automáticamente al confirmar el pago.</p>
 </form>
 @if(!$buyer)<a href="/membresia/checkout/login?oferta=standard" class="payment-text-link">Ya tengo cuenta · Ingresar</a>@endif

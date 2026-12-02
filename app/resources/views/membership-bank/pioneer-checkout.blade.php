@@ -4,8 +4,8 @@
 @include('membership-bank.pioneer-summary', ['pioneerAmount' => $payment->amount, 'pioneerTerms' => $payment->purchase_terms])
 </div><section class="pp-payment" aria-label="Pago de membresía Pionero">
 @if($payment->status === 'approved')<div class="pp-success" role="status"><span class="pp-success-icon" aria-hidden="true">✦</span><h2>¡BIENVENIDO A JAKAWI PIONERO!</h2><p>Ya tienes tu membresía especial, tu insignia permanente y tu regalo digital a elección.</p>
-@if($ownsAccount)<a href="{{\App\Services\PioneerOffer::GIFT_URL}}" class="discovery-primary-action">ELEGIR MI PRODUCTO DIGITAL</a>
-@else<form method="post" action="/membresia/checkout/{{$payment->id}}/acceso">@csrf<button class="discovery-primary-action">ELEGIR MI PRODUCTO DIGITAL</button></form><p class="payment-small">Enviamos tu acceso al correo de la compra. Abre ese enlace para entrar a tu cuenta y elegir tu regalo.</p><a href="/membresia/checkout/login?orden={{$payment->reference}}" class="payment-text-link">Ya tengo acceso · Ingresar y elegir mi producto</a>@endif
+@if($ownsAccount)<a href="{{\App\Services\PioneerOffer::GIFT_URL}}" class="discovery-primary-action">ELEGIR MI REGALO DIGITAL</a>
+@else<form method="post" action="/membresia/checkout/{{$payment->id}}/acceso">@csrf<button class="discovery-primary-action">ELEGIR MI REGALO DIGITAL</button></form><p class="payment-small">Enviamos tu acceso al correo de la compra. Abre ese enlace para entrar a tu cuenta y elegir tu regalo.</p><a href="/membresia/checkout/login?orden={{$payment->reference}}" class="payment-text-link">Ya tengo acceso · Ingresar y elegir mi producto</a>@endif
 </div>
 @else
 <p class="pp-pay-callout">COMPLETA TU PAGO Y ASEGURA TU CONDICIÓN PIONERO</p>
