@@ -70,7 +70,7 @@ function MyChallenges({ challenges }: { challenges: MyChallenge[] }) {
                                         ? 'vistas'
                                         : c.metric === 'comments'
                                           ? 'comentarios'
-                                          : 'likes'}
+                                          : 'Me gusta'}
                                 </p>
                             )}
                             {c.reward && (
