@@ -60,7 +60,7 @@ export default function PasskeyVerify({
                         : (label ?? 'Iniciar sesión con llave de acceso')}
                 </Button>
                 {error && (
-                    <InputError message="No pudimos verificar tu llave de acceso. Inténtalo nuevamente o usa tu contraseña." className="text-center" />
+                    <InputError message="No pudimos verificar tu llave de acceso. Inténtalo nuevamente" className="text-center" />
                 )}
             </div>
 
