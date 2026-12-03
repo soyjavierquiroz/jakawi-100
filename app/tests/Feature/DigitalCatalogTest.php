@@ -18,7 +18,7 @@ class DigitalCatalogTest extends TestCase
         $p = Partner::where('slug', 'jakawi-digital')->firstOrFail();
         $this->assertSame(0, $p->locations()->count());
         $digital = DigitalProduct::create(['partner_id' => $p->id, 'name' => 'Manual QA', 'slug' => 'manual-qa', 'description' => 'Contenido buscable remoto', 'public_price' => '9.90', 'status' => 'published', 'currency' => 'BOB']);
-        $this->get('/productos-digitales?q=remoto')->assertOk()->assertInertia(fn (Assert $a) => $a->component('explore')->where('type', 'digital')->has('results', 1)->where('categories', []));
+        $this->get('/productos-digitales?q=remoto')->assertOk()->assertInertia(fn (Assert $a) => $a->component('explore')->where('type', 'digital')->has('results', 1)->where('categories', config('jakawi.digital_categories')));
         $this->get('/explorar?q=remoto')->assertOk()->assertInertia(fn (Assert $a) => $a->has('results', 1)->where('results.0.product.name', 'Manual QA'));
         $this->get('/productos-digitales/manual-qa')->assertOk()->assertInertia(fn (Assert $a) => $a->component('digital/show')->missing('product.file_path'));
         $this->get('/productos-digitales/manual-qa')->assertOk();
@@ -26,22 +26,28 @@ class DigitalCatalogTest extends TestCase
         $this->get('/productos-digitales/manual-qa')->assertNotFound();
     }
 
-    public function test_digital_filter_and_direct_catalog_share_search_sort_pagination_and_ignore_physical_filters(): void
+    public function test_digital_filter_and_direct_catalog_share_search_sort_pagination_and_apply_digital_categories_globally(): void
     {
         $partner = Partner::where('slug', 'jakawi-digital')->sole();
         foreach (range(1, 20) as $n) {
-            DigitalProduct::create(['partner_id' => $partner->id, 'name' => sprintf('Manual %02d', $n), 'slug' => 'manual-'.$n, 'commercial_content' => 'Contenido remoto', 'status' => 'published', 'currency' => 'BOB']);
+            DigitalProduct::create(['partner_id' => $partner->id, 'name' => sprintf('Manual %02d', $n), 'slug' => 'manual-'.$n, 'commercial_content' => 'Contenido remoto', 'category' => $n <= 2 ? 'cocina-recetas' : null, 'status' => 'published', 'currency' => 'BOB']);
         }
         DigitalProduct::create(['partner_id' => $partner->id, 'name' => 'Borrador', 'slug' => 'borrador', 'status' => 'draft']);
         $hidden = Partner::factory()->create(['status' => 'draft']);
         DigitalProduct::create(['partner_id' => $hidden->id, 'name' => 'Oculto', 'slug' => 'oculto', 'status' => 'published']);
 
         foreach (['/explorar?type=digital', '/productos-digitales?type=places'] as $url) {
-            $this->withCookie('selected_city', 'la-paz')->get($url.'&category=cafe&q=remoto&sort=name')->assertOk()->assertInertia(fn (Assert $a) => $a
-                ->component('explore')->where('type', 'digital')->where('category', null)->where('categories', [])
+            $this->withCookie('selected_city', 'la-paz')->get($url.'&category=not-a-valid-category&q=remoto&sort=name')->assertOk()->assertInertia(fn (Assert $a) => $a
+                ->component('explore')->where('type', 'digital')->where('category', null)->where('categories', config('jakawi.digital_categories'))
                 ->has('results', 18)
                 ->where('results.0.product.name', 'Manual 01')->where('pagination.total', 20)->where('pagination.last_page', 2)
                 ->where('sort', 'name')->missing('results.0.product.file_path'));
+        }
+        foreach (['/explorar?type=digital', '/productos-digitales?type=places'] as $url) {
+            $this->withCookie('selected_city', 'la-paz')->get($url.'&category=cocina-recetas&q=remoto&sort=name')->assertInertia(fn (Assert $a) => $a
+                ->where('type', 'digital')->where('category', 'cocina-recetas')->where('categories', config('jakawi.digital_categories'))
+                ->has('results', 2)->where('pagination.total', 2)->where('results.0.product.name', 'Manual 01'));
+            $this->get($url.'&category=cafe')->assertInertia(fn (Assert $a) => $a->where('category', 'cafe')->has('results', 0));
         }
         $this->get('/explorar?type=digital&sort=name&page=2')->assertInertia(fn (Assert $a) => $a->has('results', 2)->where('results.0.product.name', 'Manual 19'));
         $this->get('/productos-digitales?sort=newest')->assertInertia(fn (Assert $a) => $a->where('results.0.product.name', 'Manual 20'));

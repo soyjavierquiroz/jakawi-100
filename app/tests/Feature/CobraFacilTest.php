@@ -283,10 +283,16 @@ class CobraFacilTest extends TestCase
     }
     public function test_membership_paid_uses_snapshot_and_immediately_qualifies_for_member_price(): void
     {
-        config(['jakawi.membership.price_bob'=>125.50,'jakawi.membership.duration_days'=>180]);
-        $m=app(MembershipBankCheckout::class)->start($this->buyer);$g=$this->generate($m);config(['jakawi.membership.duration_days'=>365]);
-        $e=$this->event($g,['amount'=>'125.50']);$this->process($e);$this->process($e);
-        $m->refresh();$this->assertSame('approved',$m->status);$this->assertTrue($this->buyer->fresh()->hasActiveMembership());$this->assertSame(180,(int)$m->membership->starts_at->diffInDays($m->membership->ends_at));$this->assertDatabaseCount('memberships',1);
+        // The current annual offer lives in AppSetting; issued terms survive later edits.
+        AppSetting::where('key', \App\Services\MembershipOffer::KEY)->update(['value'=>json_encode(['amount'=>'125.50'])]);
+        $m=app(MembershipBankCheckout::class)->start($this->buyer);$g=$this->generate($m);
+        AppSetting::where('key', \App\Services\MembershipOffer::KEY)->update(['value'=>json_encode(['amount'=>'130.00'])]);
+        $e=$this->event($g);$this->process($e);$this->process($e);
+        $m->refresh();$this->assertSame('approved',$m->status);$this->assertTrue($this->buyer->fresh()->hasActiveMembership());
+        $this->assertSame('125.50',$m->amount);$this->assertSame('125.50',$g->fresh()->amount);
+        $this->assertSame(12,$m->purchase_terms['duration_months']);
+        $this->assertTrue($m->membership->starts_at->copy()->addMonthsNoOverflow(12)->equalTo($m->membership->ends_at));
+        $this->assertDatabaseCount('memberships',1);
         $this->assertSame('29.50',$this->order()->amount);
     }
     public function test_lost_webhook_recovery_uses_signed_empty_body_get_and_same_processor(): void
@@ -387,10 +393,16 @@ class CobraFacilTest extends TestCase
     public function test_explicit_renewal_extends_one_standard_membership_exactly_once(): void
     {
         $m=app(MembershipBankCheckout::class)->start($this->buyer);$g=$this->generate($m);$this->process($this->event($g));
-        $before=$m->fresh()->membership->ends_at->copy();$renew=app(MembershipBankCheckout::class)->start($this->buyer,true);
+        $before=$m->fresh()->membership->ends_at->copy();
+        // Standard renewals open only in the final 30 days; early attempts create no order.
+        try { app(MembershipBankCheckout::class)->start($this->buyer,true);$this->fail('Early renewal accepted'); }
+        catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) { $this->assertSame(422,$e->getStatusCode()); }
+        $this->assertDatabaseCount('membership_bank_payments',1);
+        $this->travelTo($before->copy()->subDays(20));
+        $renew=app(MembershipBankCheckout::class)->start($this->buyer,true);
         $this->clearRate();$g2=$this->generate($renew);$e=$this->event($g2);$this->process($e);$this->process($e);
         $this->assertSame('approved',$renew->fresh()->status);$this->assertSame($m->fresh()->membership_id,$renew->fresh()->membership_id);
-        $this->assertSame(365,(int)$before->diffInDays($renew->fresh()->membership->ends_at));$this->assertDatabaseCount('memberships',1);
+        $this->assertTrue($before->copy()->addMonthsNoOverflow(12)->equalTo($renew->fresh()->membership->ends_at));$this->assertDatabaseCount('memberships',1);
     }
     public function test_optional_bank_reference_can_be_enriched_by_a_later_webhook(): void
     {
@@ -409,9 +421,22 @@ class CobraFacilTest extends TestCase
     {
         $this->post('/productos-digitales/gluteo-perfecto/comprar',['email'=>'guest@qa.invalid','name'=>'Invitado QA'])->assertRedirect()->assertSessionHasNoErrors();
         $o=DigitalOrder::sole();$this->assertNull($o->user_id);$this->process($this->event(GatewayPayment::sole()));
-        $this->assertSame('confirmed',$o->fresh()->status);$this->assertDatabaseCount('digital_access_grants',0);
-        $this->actingAs(User::factory()->create())->get('/mi-jakawi/productos-digitales/pedidos/'.$o->reference.'/pago')->assertOk();
-        $this->assertNull($o->fresh()->user_id);
+        // PaidAccount prepares the recipient, but the payer capability never authenticates it.
+        $this->process($this->event(GatewayPayment::sole()));
+        $o->refresh();$owner=$o->user;$grant=$o->access;
+        $this->assertSame('confirmed',$o->status);$this->assertTrue($owner->purchase_access_pending);
+        $this->assertNull($owner->email_verified_at);$this->assertGuest();
+        $this->assertDatabaseCount('digital_access_grants',1);$this->assertSame($owner->id,$grant->user_id);
+        $this->assertSame($owner->id,GatewayPayment::sole()->beneficiary_id);
+        $base='/mi-jakawi/productos-digitales/pedidos/'.$o->reference;
+        $this->get($base)->assertInertia(fn($p)=>$p->where('order.access',null)->where('beneficiary.payer',true));
+        $this->post($base.'/cuenta',['password'=>'do-not-claim-123'])->assertForbidden();
+        $this->get('/mi-jakawi/productos-digitales/accesos/'.$grant->id.'/pdf')->assertRedirect('/login');
+        $other=User::factory()->create();
+        $this->actingAs($other)->get($base.'/pago')->assertOk();
+        $this->get('/mi-jakawi/productos-digitales/accesos/'.$grant->id.'/pdf')->assertForbidden();
+        $this->assertSame($owner->id,$o->fresh()->user_id);
+        $this->flushSession();$this->get($base)->assertNotFound();
     }
     public function test_invalid_credentials_revoke_primary_without_affecting_existing_paid_memberships(): void
     {
@@ -430,10 +455,15 @@ class CobraFacilTest extends TestCase
 
     public function test_membership_get_requires_confirmation_before_generating_and_hides_manual_qr(): void
     {
-        $this->actingAs($this->buyer)->get('/membresia/checkout')->assertOk()->assertSee('GENERAR ORDEN DE PAGO')->assertDontSee('type="file"',false);
-        $this->assertDatabaseCount('gateway_payments',0);
-        $m=MembershipBankPayment::sole();$this->generate($m);
-        $this->get('/membresia/checkout')->assertOk()->assertSee('GUARDAR QR')->assertDontSee('type="file"',false);
+        // GET is read-only; the explicit standard form POST creates one exclusive QR.
+        $this->actingAs($this->buyer)->get('/membresia/checkout?oferta=standard')->assertOk()->assertSee('GENERAR MI QR DE PAGO')->assertDontSee('type="file"',false);
+        $this->assertDatabaseCount('gateway_payments',0);$this->assertDatabaseCount('membership_bank_payments',0);
+        $this->post('/membresia/checkout',['offer'=>'standard'])->assertRedirect()->assertSessionHasNoErrors();
+        $m=MembershipBankPayment::sole();$path='/membresia/checkout?orden='.$m->reference;
+        $this->get($path)->assertOk()->assertSee('GUARDAR QR')->assertDontSee('type="file"',false);
+        $this->get($path)->assertOk();$this->post('/membresia/checkout',['offer'=>'standard'])->assertRedirect($path);
+        $this->assertDatabaseCount('membership_bank_payments',1);$this->assertDatabaseCount('gateway_payments',1);
+        $this->assertSame(1,$this->generations);
         $this->get('/membresia/checkout/qr')->assertUnprocessable();
     }
 
@@ -525,8 +555,8 @@ class CobraFacilTest extends TestCase
     public function test_status_membership_checkout_waits_automatically_and_applies_payment_once(): void
     {
         $m = app(MembershipBankCheckout::class)->start($this->buyer); $g = $this->generate($m);
-        $this->actingAs($this->buyer)->get('/membresia/checkout')->assertOk()
-            ->assertSee('Esperando tu pago')->assertSee('Todavía no registramos un pago para esta orden')
+        $this->actingAs($this->buyer)->get('/membresia/checkout?orden='.$m->reference)->assertOk()
+            ->assertSee('Esperando tu pago')->assertSee('Al confirmarse, esta página se actualizará automáticamente.')
             ->assertSee('Verificar ahora')->assertDontSee('Ya pagué')->assertDontSee('<form id="payment-report"', false);
         $this->travel(21)->seconds(); $this->clearRate();
         $path = '/membresia/checkout/'.$m->id.'/pago';
@@ -536,6 +566,6 @@ class CobraFacilTest extends TestCase
         $this->getJson($path)->assertOk(); $event = GatewayEvent::sole(); $this->process($event); $this->process($event);
         $this->getJson($path)->assertOk()->assertJsonPath('paid', true);
         $this->assertDatabaseCount('memberships', 1);
-        $this->get('/membresia/checkout')->assertOk()->assertSee('¡Pago confirmado!');
+        $this->get('/membresia/checkout?orden='.$m->reference)->assertOk()->assertSee('¡Tu membresía está activa!')->assertDontSee('GUARDAR QR');
     }
 }

@@ -543,20 +543,35 @@ class DigitalCheckoutTest extends TestCase
         $e=$this->evidence('GUEST-BANK-001');$e['received_amount']='49.00';
         app(DigitalCheckout::class)->confirm($o->payments()->sole(),$this->admin,$e);
         $this->assertSame('confirmed',$o->fresh()->status);
-        $this->assertDatabaseCount('digital_access_grants',0);
+        // Confirmed payment prepares one owner; only the emailed Fortify token activates access.
+        $u=$o->fresh()->user;$grant=$o->fresh()->access;$users=User::count();
+        $this->assertTrue($u->purchase_access_pending);$this->assertFalse($u->hasVerifiedEmail());$this->assertGuest();
+        $this->assertDatabaseCount('digital_access_grants',1);$this->assertSame($u->id,$grant->user_id);
         $this->post('/productos-digitales/gluteo-perfecto/comprar',['name'=>'Invitado QA','email'=>'guest@qa.invalid'])->assertRedirect($base);
         $this->assertDatabaseCount('digital_orders',1);
-        $this->verifyGuest($o);
-        $this->post($base.'/verificar')->assertForbidden(); // one-use inbox proof
-        $users=User::count();
-        $this->post($base.'/cuenta',['password'=>'a-real-secret-123'])->assertRedirect($base)->assertSessionHasNoErrors();
-        $u=User::whereEmail('guest@qa.invalid')->sole();
+        $this->post($base.'/verificar')->assertForbidden();
+        $this->post($base.'/cuenta',['password'=>'a-real-secret-123'])->assertForbidden();
+        $this->get($base)->assertInertia(fn($p)=>$p->where('order.access',null)->where('beneficiary.payer',true));
+        $this->get('/mi-jakawi/productos-digitales/accesos/'.$grant->id.'/pdf')->assertRedirect('/login');
+        \Illuminate\Support\Facades\Notification::fake();
+        (new \App\Jobs\SendPurchaseAccess('digital',$o->id))->handle();
+        (new \App\Jobs\SendPurchaseAccess('digital',$o->id))->handle();
+        \Illuminate\Support\Facades\Notification::assertSentToTimes($u,\App\Notifications\PurchaseAccessReady::class,1);
+        $notice=\Illuminate\Support\Facades\Notification::sent($u,\App\Notifications\PurchaseAccessReady::class)->first();
+        $this->get($notice->url)->assertRedirect();
+        parse_str(parse_url($notice->url,PHP_URL_QUERY),$query);
+        $reset=['token'=>$query['access'],'email'=>$u->email,'password'=>'a-real-secret-123','password_confirmation'=>'a-real-secret-123'];
+        $this->post('/reset-password',[...$reset,'token'=>'invalid-token'])->assertSessionHasErrors('email');
+        $this->assertTrue($u->fresh()->purchase_access_pending);$this->assertGuest();
+        $this->post('/reset-password',[...$reset,'email'=>$this->buyer->email])->assertSessionHasErrors('email');
+        $this->assertTrue($u->fresh()->purchase_access_pending);
+        $this->post('/reset-password',$reset)->assertSessionHasNoErrors();
+        $u->refresh();$this->assertFalse($u->purchase_access_pending);
         $this->assertTrue(\Illuminate\Support\Facades\Hash::check('a-real-secret-123',$u->password));
-        $this->assertTrue($u->hasVerifiedEmail());
-        $this->assertSame($users+1,User::count());
-        $this->assertSame($u->id,$o->fresh()->user_id);
-        $grant=$o->access()->sole();$this->assertSame('ready',$grant->delivery_status);
-        $this->assertSame($u->id,$grant->user_id);
+        $this->assertTrue($u->hasVerifiedEmail());$this->assertSame($users,User::count());
+        $this->post('/reset-password',$reset)->assertSessionHasErrors('email'); // token is one-use
+        $this->post('/login',['email'=>$u->email,'password'=>'a-real-secret-123'])->assertRedirect($base);
+        $this->assertSame($u->id,$o->fresh()->user_id);$this->assertSame('ready',$grant->delivery_status);
         $this->get('/mi-jakawi/productos-digitales')->assertInertia(fn ($p) => $p->where('orders.data.0.reference',$o->reference));
         $this->get('/mi-jakawi/productos-digitales/accesos/'.$grant->id.'/pdf')->assertOk();
         $this->assertDatabaseCount('digital_access_grants',1);
