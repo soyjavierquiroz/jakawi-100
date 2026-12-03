@@ -187,7 +187,10 @@ class DigitalOrderController extends Controller
         $orders->through(function ($order) { $order->setAttribute('delivery_type', $order->product?->delivery_type ?? 'pdf'); $order->setAttribute('cover_url', app(\App\Services\MediaUrl::class)->url($order->product?->cover_path, 'thumbnail')); return $order; });
         $gifts = DigitalAccessGrant::where('user_id', $request->user()->id)->where('source', 'gift')->latest('id')->paginate(25, ['id','user_id','source','digital_order_id','digital_product_id','gift_product_name','status','delivery_status'], 'gifts_page');
 
-        $gifts->through(function ($grant) { $p = DigitalProduct::find($grant->digital_product_id); $grant->setAttribute('delivery_type', $p?->delivery_type ?? 'pdf'); $grant->setAttribute('cover_url', app(\App\Services\MediaUrl::class)->url($p?->cover_path, 'thumbnail')); return $grant; });
+        // Read only the display fields for this page; keep product internals out of the payload.
+        $products = $gifts->isEmpty() ? collect() : DigitalProduct::whereKey($gifts->getCollection()->pluck('digital_product_id')->unique())
+            ->get(['id', 'delivery_type', 'cover_path'])->keyBy('id');
+        $gifts->through(function ($grant) use ($products) { $p = $products->get($grant->digital_product_id); $grant->setAttribute('delivery_type', $p?->delivery_type ?? 'pdf'); $grant->setAttribute('cover_url', app(\App\Services\MediaUrl::class)->url($p?->cover_path, 'thumbnail')); return $grant; });
         return Inertia::render('digital/library', ['orders' => $orders, 'giftAccess' => $gifts]);
     }
 
